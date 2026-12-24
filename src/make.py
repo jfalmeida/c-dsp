@@ -298,13 +298,14 @@ pre=r(pre,"ws.onopen=()=>{lsS='';","ws.onopen=()=>{dses=[];dsN=[];dsB=[];dsQ=[];
 pre=r(pre,"for(let p=0;p<4;p++)if(mR[p]===undefined||(S.cfg[p].mt||0)>mR[p])pub(p)}","for(let p=0;p<4;p++){if(mR[p]===undefined||(S.cfg[p].mt||0)>mR[p])pub(p);if(S.mea[p]&&!meaR[p])note('d'+p,S.mea[p])}askS()}")
 pre=r(pre," if(/^m[0-3]$/.test(k)){"," if(/^d[0-3]$/.test(k)){const p=+k[1],o=S.mea[p];meaR[p]=true;if((v.t||0)<(o?.t||0))note(k,o);else if((v.t||0)>(o?.t||0)&&(v.c===undefined||okMea(v))){S.mea[p]=v;save();if(p===S.p)softR()}return}\n if(/^m[0-3]$/.test(k)){")
 pre=r(pre,"function golive(){if($('#dlg').open)return;sendAll()}","""const useD=()=>[0,1,2,3,4,5,6,7].filter(d=>C().mx[d].some(x=>x.on));
-// What is known of this preset. A measurement of another Dirac session does not count: Dirac was run again since
-const meaP=()=>{const v=S.mea[S.p],k=sKey(S.p);return v?.c&&(!v.k||!k||v.k===k)?v:null},dflP=()=>{const F=S.dfl[S.p];return F&&(!dsN[S.p]||!live()||F.k===sKey(S.p))?F:null};
+// What is known of this preset. A filter can be exported again from the same measurement (another target, other limits), so a measurement of an
+// earlier session stays, and the page says that the filter is newer
+const meaP=()=>S.mea[S.p]?.c?S.mea[S.p]:null,oldM=()=>{const v=meaP(),k=sKey(S.p);return!!(v&&live()&&k&&v.k&&v.k!==k)},dflP=()=>{const F=S.dfl[S.p];return F&&(!dsN[S.p]||!live()||F.k===sKey(S.p))?F:null};
 function setMeas(p,v){S.mea[p]={t:Date.now(),...v};S.mon=true;note('d'+p,S.mea[p]);save();softR()}
 // Run while nothing else is waiting: first the filters, then the measurement
 function autoD(){const p=S.p,k=sKey(p);if(!live()||!dev||pl||!dsN[p]||dfP>=0||dsQ.length)return;if(!dses[p]||dses[p].odd)return;
  const F=dflP(),D=useD(),w=k+p+D;if(dfT!==w&&!(F&&D.every(d=>F.k===k&&F.r.includes(d)))&&Date.now()>dfZ){dfT=w;return void dread()}
- if(prT!==k+p&&!meaP()&&location.protocol==='http:'&&location.host===S.host){prT=k+p;fetch('dirac?'+new URLSearchParams({n:dses[p].n,t:dses[p].t})).then(r=>r.ok?r.arrayBuffer().then(b=>[b,+r.headers.get('X-Saved')||0]):null).then(x=>{if(x&&sKey(p)===k)setMeas(p,{k,s:x[1],...dproj(x[0])});else if(S.tab==='dirac')softR()}).catch(()=>{})}}
+ if(prT!==k+p&&(!meaP()||oldM())&&location.protocol==='http:'&&location.host===S.host){prT=k+p;fetch('dirac?'+new URLSearchParams({n:dses[p].n,t:dses[p].t})).then(r=>r.ok?r.arrayBuffer().then(b=>[b,+r.headers.get('X-Saved')||0]):null).then(x=>{if(x&&sKey(p)===k)setMeas(p,{k,s:x[1],...dproj(x[0])});else if(S.tab==='dirac')softR()}).catch(()=>{})}}
 async function rq(f,m){for(let k=0;k<4;k++){if(!live())break;const u=await new Promise(r=>{const w=wt={m,r};tx(f,true);setTimeout(()=>{if(wt===w){wt=null;r(null)}},900)});if(u)return u}throw Error('')}
 async function dread(){const p=S.p,k=sKey(p),D=useD(),R={k,r:D,v:Array(8).fill(null),g:Array(8).fill(null),d:Array(8).fill(null)};let n=0,all=D.length*62;dfP=0;dfE='';if(S.tab==='dirac')softR();
  const at=a=>rq(fr(0x38,a>>8,a&255),u=>u[1]===0x38&&u[2]===a>>8&&u[3]===(a&255)).then(u=>u[4]<<16|u[5]<<8|u[6]);

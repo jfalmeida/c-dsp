@@ -1,6 +1,6 @@
 """Dirac: the session saved in each preset, and a Dirac Live project behind the filters. The project here is made up."""
 # Run from the repository root: python3 tests/t_dirac.py
-import os, sys, struct, subprocess, asyncio, math, cmath, tempfile, json, glob
+import os, sys, struct, subprocess, asyncio, math, cmath, tempfile, json, glob, socket
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT); OUT = os.path.join(HERE, 'out'); os.makedirs(OUT, exist_ok=True)
 U = lambda n: struct.pack('>I', n)
@@ -9,7 +9,7 @@ FQ = [24000 ** (i / 2047) for i in range(2048)]
 def level(c, p, f):  # channel c is flat at -30-c between two corners, 24 dB per octave outside, with a 6 dB hole at 1 kHz in one position
     lo, hi = [(2000, 20000), (200, 3000), (30, 80)][c]
     return -30 - c - 24 * max(0, math.log2(lo / f)) - 24 * max(0, math.log2(f / hi))
-from dsp_lab import Projects, peak
+from dsp_lab import Projects, peak, seal
 ok = lambda t, x: print(('ok   ' if x else 'DIFF ') + t)
 def project(names=('Dirac 1', 'Dirac 3', 'Dirac 6'), good=True, name='Projeto \u00e9'):
     b = U(10) + T(name) + T('Live Desktop') + bytes(40) + T('3.9.7') + U(0) + U(len(names)) + T('miniDSP') + T('C-DSP-8x12-DL')
@@ -63,6 +63,14 @@ async def main():
             for bad in (g, h):
                 await A.set_input_files('#fd', bad); await asyncio.sleep(.5); ok('refuses ' + os.path.basename(bad), 'No measurements' in await A.inner_text('#toast') and not await t(A, 'S.mea[1]'))
             await A.set_input_files('#fd', f); await lines(A, 14); await lines(B, 14); ok('opened by hand, in both pages, for this preset only', await t(B, 'S.mea[1].n') == 'Projeto é' and await t(B, 'S.mea[0].n') == 'Car')
+            # the filter is exported again, with nothing measured: a new session in the DSP. By name in preset 1, opened by hand in preset 2
+            def poke(a, b):
+                s = socket.create_connection(('127.0.0.1', 5397)); s.settimeout(2); s.send(seal([4 + len(b), 4, a >> 8, a & 255, *b])); s.recv(99); s.close()
+            old = [await t(A, 'S.dfl[%d].k' % k) for k in (0, 1)]
+            poke(0xF000, b'\x10\x01\0Car\0Outro alvo\0' + (1760000000).to_bytes(8, 'big')); poke(0xF100, b'\x01Exemplo 3\0Outro alvo\0' + (1760000000).to_bytes(8, 'big'))
+            await A.reload(); await lines(A, 14); await asyncio.sleep(1.5); s = await text(A); ok('filter redone: read again by itself', await t(A, 'S.dfl[1].k') != old[1] and 'Exemplo 3, 9 Oct 2025' in s)
+            ok('  the measurement stays, and the page says it is older', 'The filter in the DSP is newer than this measurement' in s and 'Expected result' in s and 'Projeto é' in s)
+            await preset(A, '0'); await asyncio.sleep(2.5); s = await text(A); ok('  with the project on this computer, nothing to say', 'Car, 9 Oct 2025. Outro alvo' in s and 'newer than' not in s and await t(A, 'S.dfl[0].k') != old[0]); await preset(A, '1'); await lines(A, 14); await lines(B, 14)
             # speaker page and signal
             n = await t(A, 'C().mx[2].findIndex(x=>x.on)'); await t(A, 'A.ch({i:%d})' % n); await asyncio.sleep(.3); m2 = await t(A, '(()=>{const m=mea(C(),%d);return[m.d,m.f(800),m.f(100)]})()' % n)
             ok('behind the filters of the speaker, near 0 dB where it plays', m2[0] == 2 and abs(m2[1]) < 1.5 and m2[2] < -15); await A.click('[data-k=mon]'); ok('  hide', 'There is a measurement' in await text(A))
@@ -75,6 +83,7 @@ async def main():
             W = [e['tx'] for e in map(json.loads, open(log)) if e['who'] in ('app', 'lab') and e['tx'] and int(e['tx'][2:4], 16) not in (5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d, 0x25)]
             ok('nothing written to the DSP', not W); print('    writes', W[:5])
         finally: q.terminate(); q.wait()
+        await A.context.close(); await B.context.close()  # or they would hand their measurements to the next page, as they should
         q = lab('--dirac', os.path.join(d, 'none'))
         try:
             await asyncio.sleep(1.5); A = await page(); await lines(A, 8); await asyncio.sleep(1); ok('computer without Dirac projects', 'none was found' in await text(A))

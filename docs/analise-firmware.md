@@ -169,7 +169,7 @@ Página **Dirac**, por preset (trocar de preset troca também o filtro do Dirac)
 - **Medido**: não está no DSP. O `dsp_lab.py` procura o projeto em `~/Dirac/projects` (`--dirac`): primeiro pelo nome da sessão, depois pelo que foi gravado a menos de 12 h da data dela, incluindo o autosave. Sem projeto, abre-se à mão. A app guarda só a média de cada canal, 121 pontos com 1/6 de oitava.
 - **Resultado esperado**: medido + filtro, calculado na app. Não é a previsão que o Dirac Live mostra.
 
-O medido aparece alinhado com a mediana da zona útil nos 0 dB, também por trás dos filtros de cada altifalante no Tune. Se a sessão do DSP mudar, a medição antiga deixa de contar.
+O medido aparece alinhado com a mediana da zona útil nos 0 dB, também por trás dos filtros de cada altifalante no Tune. Se o filtro for exportado outra vez a partir da mesma medição (outro alvo, outros limites), a app lê o filtro novo sozinha e mantém a medição, com um aviso de que é mais antiga. Só é preciso abrir o projeto de novo depois de medir outra vez.
 
 No DSP falso, o preset 1 fica com o nome do projeto mais recente do computador e um filtro inventado a partir da medição. Não é o do Dirac, e a página diz isso.
 
