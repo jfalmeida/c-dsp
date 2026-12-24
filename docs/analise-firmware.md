@@ -49,7 +49,7 @@ Coluna "Plugin": **sim** = visto nas capturas ou documentado; **não** = não us
 | 0x02 | Leitura I2C do mesmo chip | não | Não |
 | 0x03 | **Reiniciar/reset do DSP** (resposta 02 AA) | upgrade | Sim, utilitário (botão "reiniciar DSP") |
 | 0x04 | Escrita em bloco para endereço (SHARC+flash) | sim | Já usamos (ex.: carimbo FFC8, FFE7, FF80/86) |
-| 0x05 | **Leitura em bloco** de um endereço | sim | Já usamos (leitura principal) |
+| 0x05 | **Leitura em bloco** de um endereço | sim | Já usamos (leitura principal). Lê também o nome e a data das sessões Dirac em `F000` |
 | 0x06 | Stream de config para flash (sincronização) | sim | Interno da sincronização |
 | 0x07 | Marcador de fase da sincronização | sim | Interno |
 | 0x08 | **Ler o preset guardado da flash** (read-back) | **não** | **Já é a base do nosso fetch.** O plugin nunca lê de volta |
@@ -77,7 +77,7 @@ Coluna "Plugin": **sim** = visto nas capturas ou documentado; **não** = não us
 | 0x3A | Gravar o filtro FIR (Dirac) de um canal. Só no DL | sim (Dirac) | Não |
 | 0x3B | Verificar os parâmetros na flash | interno | Não |
 | 0x3C | Escrever na flash, endereço de 24 bits | sim | Não |
-| 0x3D | Ler a flash, endereço de 24 bits (configuração do Dirac em `0xC0000`) | sim | Talvez: mostrar os nomes dos slots do Dirac |
+| 0x3D | Ler a flash, endereço de 24 bits (configuração do Dirac em `0xC0000`) | sim | Talvez: mostrar os nomes das zonas e dos canais do Dirac |
 | 0x3E | Interno | interno | Não |
 | 0x3F | **Dirac on/off** (espera 300 ms) | sim | Já usamos |
 | 0x40 | Estado da licença | sim (arranque) | Não |
@@ -121,6 +121,44 @@ Além dos medidores de saída que já usamos:
 ## Leitura de ganho e atraso do Dirac (corrigido na app)
 
 A app enviava `06 A1 FF 00 00 08`, copiado de uma função do plugin (`getDiracGainDelay`) que o próprio plugin nunca chama. O firmware 2.11 só conhece comandos de `00` a `49` e responde `00`. A app mostrava por isso valores que só o nosso DSP falso inventava. A leitura foi retirada, e o DSP falso passou a recusar comandos que o firmware não tem.
+
+## O que fica gravado em cada sessão do Dirac
+
+Lido no código do `minidsp_dirac` (programa oficial) a 24/12/2026. **Por provar no DSP real.** Tudo o que está aqui é só leitura.
+
+### No DSP
+
+Cabeçalho de cada slot, com o comando de leitura normal `05 05 [end. alto] [end. baixo] [n]`. O slot 1 começa em `F000`, o 2 em `F100`, o 3 em `F200` e o 4 em `F300`:
+
+| Posição | Conteúdo |
+|---|---|
+| +0 | Versão da estrutura (1 a 16; fora disso o slot está vazio) |
+| +1 | Número de zonas |
+| +2 | Índice da zona |
+| +3 | Nome do projeto, terminado em zero (o programa lê 34 bytes) |
+| a seguir | Descrição, terminada em zero (lê 59 bytes) |
+| a seguir | Data de criação, 8 bytes, byte alto primeiro (unidade por confirmar) |
+
+Por canal, no preset ativo (canal `c` de 0 a 7):
+
+| Dado | Onde |
+|---|---|
+| Ganho, em dB (float) | endereço 1979 + 833 x c |
+| Atraso, em amostras a 48 kHz (inteiro) | endereço 1982 + 833 x c |
+| Outros três valores do canal, por identificar | 1977, 1978 e 1987 + 833 x c |
+| Filtro FIR, até 640 coeficientes, e filtro IIR | `39 [c]` devolve o tamanho e o endereço |
+
+O bloco do Dirac fica logo a seguir às 1976 palavras do preset: 8 canais x 833 = 6664 palavras, o mesmo número que o plugin usa (`DDRC_88_BM_DIRAC_BLOCK_SIZE`).
+
+### No computador
+
+As medições do microfone não vão para o DSP. Ficam no projeto do Dirac Live (`Dirac/projects/*.liveproject`), no formato binário do Qt:
+
+- resposta medida de cada canal em cada posição do microfone (2048 frequências de 1 Hz a 24 kHz, em dB);
+- média por canal, já suavizada, e resposta ao impulso (9600 amostras a 48 kHz, cerca de 200 ms);
+- grupos de canais, limites de frequência da correção e 15 pontos da curva-alvo por grupo.
+
+O último bloco está cifrado pela Dirac e não foi aberto; será onde está o filtro calculado. As respostas ao impulso médias estão quase todas alinhadas no mesmo instante, por isso não servem para tirar atrasos entre altifalantes.
 
 ## Comandos a evitar
 
