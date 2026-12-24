@@ -656,7 +656,10 @@ function inS(c, n) {
   return m;
 }
 const inB = (c, n) => inS(c, n)?.b || [];
+let drawn = 0;
 function draw() {
+  cancelAnimationFrame(drawn);
+  drawn = 0;
   const c = C();
   if (S.tab === 'tune' && S.ch < 0) {
     const e = heard(),

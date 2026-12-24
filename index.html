@@ -1863,13 +1863,23 @@ function fr(...b) {
 const f32 = v => [...new Uint8Array(new Float32Array([v]).buffer)],
   i32 = v => [...new Uint8Array(new Int32Array([v]).buffer)];
 const ad = (a, fl = 128) => [fl, a >> 8, a & 255];
+// A preset is about 1900 frames and a change touches a few, so the frame of a value that did not change is used again. Copy a frame before
+// changing it or putting anything on it
+const made = new Map();
+function kept(k, v, make) {
+  const o = made.get(k);
+  if (o && (o[0] === v || (Array.isArray(v) && v.length === o[0].length && v.every((x, i) => x === o[0][i])))) return o[1];
+  const u = make();
+  made.set(k, [v, u]);
+  return u;
+}
 function frames(c) {
   const M = new Map();
   for (const p of params(c)) {
-    if (p.k !== 'b') M.set(p.a + '', fr(0x13, ...ad(p.a), ...(p.k === 'i' ? i32(p.v) : f32(p.v))));
+    if (p.k !== 'b') M.set(p.a + '', kept(p.k + p.a, p.v, () => fr(0x13, ...ad(p.a), ...(p.k === 'i' ? i32(p.v) : f32(p.v)))));
     else {
-      p.v.forEach((b, j) => M.set(p.a + 5 * j + '', fr(0x30, ...ad(p.a + 5 * j), 0, 0, ...b.flatMap(f32))));
-      M.set(p.a + 'b', fr(0x19, ...ad(p.a, p.by ? 128 : 0)));
+      p.v.forEach((b, j) => M.set(p.a + 5 * j + '', kept(p.a + 5 * j, b, () => fr(0x30, ...ad(p.a + 5 * j), 0, 0, ...b.flatMap(f32)))));
+      M.set(p.a + 'b', kept('b' + p.a, !!p.by, () => fr(0x19, ...ad(p.a, p.by ? 128 : 0))));
     }
   }
   return M;
@@ -2753,11 +2763,17 @@ const sKey = p => (dses[p] ? dses[p].n + '|' + dses[p].t + '|' + dses[p].d : '')
 const C = () => S.cfg[S.p],
   col = r => `var(--${r})`,
   bytes = u => [...u].map(x => x.toString(16).padStart(2, '0')).join(' ');
-const save = () => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(S));
-  } catch {}
-};
+// The browser's own copy, written at most three times a second
+let svT = 0;
+const store = () => {
+    clearTimeout(svT);
+    svT = 0;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(S));
+    } catch {}
+  },
+  save = () => (svT = svT || setTimeout(store, 300));
+for (const x of ['pagehide', 'visibilitychange']) addEventListener(x, () => svT && store());
 let tt;
 const toast = m => {
   $('#toast').textContent = m;
@@ -2815,7 +2831,14 @@ function tx(u, quiet) {
     if (l) l.textContent = log.join('\n');
   }
   if (!live()) return void u.cb?.(null);
-  if (bound(u)) u.p = S.p;
+  if (bound(u)) {
+    const cb = u.cb;
+    u = u.slice(); // the same frame can be waiting for another preset
+    u.p = S.p;
+    if (cb) u.cb = cb;
+    // What another page wrote there a moment ago and is still to be shown here: this one comes after it and wins
+    if (eq.length) eq = eq.map(f => left(f, [u])).filter(Boolean);
+  }
   // A newer value of the same thing takes the place of one that has not left yet
   const n = u[1] === 0x42 ? 2 : u[1] === 0x13 || u[1] === 0x30 ? 5 : 0;
   if (n) q = q.filter(x => x[0] !== u[0] || x.p !== u.p || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
@@ -3225,7 +3248,7 @@ let fla = null,
   mS = [],
   mR = [],
   lsT = 0;
-const sameF = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]),
+const sameF = (a, b) => (a === b && !!a) || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i])),
   sameM = (A, B) => {
     if (!A || !B || A.size !== B.size) return false;
     for (const [k, u] of A) if (!sameF(u, B.get(k))) return false;
@@ -3731,6 +3754,18 @@ for (const x of ['focusout', 'pointerup']) document.addEventListener(x, () => ne
 function echo(u) {
   for (let i = 0; i < u.length && u[i]; i += u[i] + 1) echo1(u.subarray(i, i + u[i] + 1));
 }
+// What is left of a write of another page when these of mine come after it: all, only what it saves, only what it plays, or nothing
+function left(f, L) {
+  const c = f[1],
+    mine = L.filter(u => u[1] === c && u[3] === f[3] && u[4] === f[4]);
+  if (!mine.length) return f;
+  if (c === 0x19) return null;
+  const plays = mine.some(u => !(u[2] & 0x40)),
+    saves = mine.some(u => !(u[2] & 0x20));
+  if (plays && saves) return null;
+  if (plays) return f[2] & 0x20 ? null : flg(f, 0xc0);
+  return f[2] & 0x40 ? null : flg(f, 0xa0);
+}
 function echo1(f) {
   const c = f[1];
   if (c === 4 && f[2] === 255 && f[3] > 199 && f[3] < 216 && f[0] >= 8) {
@@ -3741,17 +3776,8 @@ function echo1(f) {
     // Reading the preset just now: what was read may be older than this
     if (!dev) return void (again_ = true);
     // The bridge does things in order. If a write of mine to the same place has no answer yet, it comes after this one and wins
-    const at = u => u[1] === c && u[3] === f[3] && u[4] === f[4],
-      mine = [...fly.flatMap(x => x.b), ...q].filter(at);
-    if (c === 0x19 ? mine.length : mine.some(u => !(u[2] & 0x40)) && mine.some(u => !(u[2] & 0x20))) return;
-    f = f.slice();
-    if (c !== 0x19 && mine.some(u => !(u[2] & 0x40))) {
-      if (f[2] & 0x20) return;
-      f = flg(f, 0xc0);
-    } else if (c !== 0x19 && mine.length) {
-      if (f[2] & 0x40) return;
-      f = flg(f, 0xa0);
-    }
+    f = left(f.slice(), [...fly.flatMap(x => x.b), ...q]);
+    if (!f) return;
     eq.push(f);
     clearTimeout(eT);
     eT = setTimeout(echoed, 30);
@@ -4152,7 +4178,7 @@ function done(old) {
   save();
   sync();
   head();
-  draw();
+  drawn = drawn || requestAnimationFrame(draw); // once per frame of the screen, however many changes
 }
 function change(k, fn) {
   mark(k + Date.now());
@@ -4866,7 +4892,10 @@ function inS(c, n) {
   return m;
 }
 const inB = (c, n) => inS(c, n)?.b || [];
+let drawn = 0;
 function draw() {
+  cancelAnimationFrame(drawn);
+  drawn = 0;
   const c = C();
   if (S.tab === 'tune' && S.ch < 0) {
     const e = heard(),

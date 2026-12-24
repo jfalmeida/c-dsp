@@ -82,11 +82,17 @@ const sKey = p => (dses[p] ? dses[p].n + '|' + dses[p].t + '|' + dses[p].d : '')
 const C = () => S.cfg[S.p],
   col = r => `var(--${r})`,
   bytes = u => [...u].map(x => x.toString(16).padStart(2, '0')).join(' ');
-const save = () => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(S));
-  } catch {}
-};
+// The browser's own copy, written at most three times a second
+let svT = 0;
+const store = () => {
+    clearTimeout(svT);
+    svT = 0;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(S));
+    } catch {}
+  },
+  save = () => (svT = svT || setTimeout(store, 300));
+for (const x of ['pagehide', 'visibilitychange']) addEventListener(x, () => svT && store());
 let tt;
 const toast = m => {
   $('#toast').textContent = m;
@@ -144,7 +150,14 @@ function tx(u, quiet) {
     if (l) l.textContent = log.join('\n');
   }
   if (!live()) return void u.cb?.(null);
-  if (bound(u)) u.p = S.p;
+  if (bound(u)) {
+    const cb = u.cb;
+    u = u.slice(); // the same frame can be waiting for another preset
+    u.p = S.p;
+    if (cb) u.cb = cb;
+    // What another page wrote there a moment ago and is still to be shown here: this one comes after it and wins
+    if (eq.length) eq = eq.map(f => left(f, [u])).filter(Boolean);
+  }
   // A newer value of the same thing takes the place of one that has not left yet
   const n = u[1] === 0x42 ? 2 : u[1] === 0x13 || u[1] === 0x30 ? 5 : 0;
   if (n) q = q.filter(x => x[0] !== u[0] || x.p !== u.p || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
@@ -554,7 +567,7 @@ let fla = null,
   mS = [],
   mR = [],
   lsT = 0;
-const sameF = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]),
+const sameF = (a, b) => (a === b && !!a) || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i])),
   sameM = (A, B) => {
     if (!A || !B || A.size !== B.size) return false;
     for (const [k, u] of A) if (!sameF(u, B.get(k))) return false;
@@ -1060,6 +1073,18 @@ for (const x of ['focusout', 'pointerup']) document.addEventListener(x, () => ne
 function echo(u) {
   for (let i = 0; i < u.length && u[i]; i += u[i] + 1) echo1(u.subarray(i, i + u[i] + 1));
 }
+// What is left of a write of another page when these of mine come after it: all, only what it saves, only what it plays, or nothing
+function left(f, L) {
+  const c = f[1],
+    mine = L.filter(u => u[1] === c && u[3] === f[3] && u[4] === f[4]);
+  if (!mine.length) return f;
+  if (c === 0x19) return null;
+  const plays = mine.some(u => !(u[2] & 0x40)),
+    saves = mine.some(u => !(u[2] & 0x20));
+  if (plays && saves) return null;
+  if (plays) return f[2] & 0x20 ? null : flg(f, 0xc0);
+  return f[2] & 0x40 ? null : flg(f, 0xa0);
+}
 function echo1(f) {
   const c = f[1];
   if (c === 4 && f[2] === 255 && f[3] > 199 && f[3] < 216 && f[0] >= 8) {
@@ -1070,17 +1095,8 @@ function echo1(f) {
     // Reading the preset just now: what was read may be older than this
     if (!dev) return void (again_ = true);
     // The bridge does things in order. If a write of mine to the same place has no answer yet, it comes after this one and wins
-    const at = u => u[1] === c && u[3] === f[3] && u[4] === f[4],
-      mine = [...fly.flatMap(x => x.b), ...q].filter(at);
-    if (c === 0x19 ? mine.length : mine.some(u => !(u[2] & 0x40)) && mine.some(u => !(u[2] & 0x20))) return;
-    f = f.slice();
-    if (c !== 0x19 && mine.some(u => !(u[2] & 0x40))) {
-      if (f[2] & 0x20) return;
-      f = flg(f, 0xc0);
-    } else if (c !== 0x19 && mine.length) {
-      if (f[2] & 0x40) return;
-      f = flg(f, 0xa0);
-    }
+    f = left(f.slice(), [...fly.flatMap(x => x.b), ...q]);
+    if (!f) return;
     eq.push(f);
     clearTimeout(eT);
     eT = setTimeout(echoed, 30);
@@ -1481,7 +1497,7 @@ function done(old) {
   save();
   sync();
   head();
-  draw();
+  drawn = drawn || requestAnimationFrame(draw); // once per frame of the screen, however many changes
 }
 function change(k, fn) {
   mark(k + Date.now());

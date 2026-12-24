@@ -203,13 +203,23 @@ function fr(...b) {
 const f32 = v => [...new Uint8Array(new Float32Array([v]).buffer)],
   i32 = v => [...new Uint8Array(new Int32Array([v]).buffer)];
 const ad = (a, fl = 128) => [fl, a >> 8, a & 255];
+// A preset is about 1900 frames and a change touches a few, so the frame of a value that did not change is used again. Copy a frame before
+// changing it or putting anything on it
+const made = new Map();
+function kept(k, v, make) {
+  const o = made.get(k);
+  if (o && (o[0] === v || (Array.isArray(v) && v.length === o[0].length && v.every((x, i) => x === o[0][i])))) return o[1];
+  const u = make();
+  made.set(k, [v, u]);
+  return u;
+}
 function frames(c) {
   const M = new Map();
   for (const p of params(c)) {
-    if (p.k !== 'b') M.set(p.a + '', fr(0x13, ...ad(p.a), ...(p.k === 'i' ? i32(p.v) : f32(p.v))));
+    if (p.k !== 'b') M.set(p.a + '', kept(p.k + p.a, p.v, () => fr(0x13, ...ad(p.a), ...(p.k === 'i' ? i32(p.v) : f32(p.v)))));
     else {
-      p.v.forEach((b, j) => M.set(p.a + 5 * j + '', fr(0x30, ...ad(p.a + 5 * j), 0, 0, ...b.flatMap(f32))));
-      M.set(p.a + 'b', fr(0x19, ...ad(p.a, p.by ? 128 : 0)));
+      p.v.forEach((b, j) => M.set(p.a + 5 * j + '', kept(p.a + 5 * j, b, () => fr(0x30, ...ad(p.a + 5 * j), 0, 0, ...b.flatMap(f32)))));
+      M.set(p.a + 'b', kept('b' + p.a, !!p.by, () => fr(0x19, ...ad(p.a, p.by ? 128 : 0))));
     }
   }
   return M;
