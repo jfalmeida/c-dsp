@@ -1475,7 +1475,7 @@ dialog p {
     display: none;
   }
   .tbl .cell .num {
-    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
   }
   .tbl .num input {
     padding-left: 0;
@@ -1650,6 +1650,25 @@ dialog p {
     max-height: none !important;
     flex: none;
   }
+}
+
+/* the crossover under the name of a row: one tap to change it */
+.tr h3 {
+  line-height: 1.15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.xs {
+  min-height: 30px;
+  margin: 0 0 -6px -8px;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--dim);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 </style></head><body>
 <div id="app"><header><button id="st" data-a="tolink" aria-label="Connection"></button><select id="ps" aria-label="Preset"></select><button id="lst" data-a="clr" aria-label="Stop solo and listening without EQ" hidden></button><i class="fx"></i>
@@ -4431,7 +4450,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
     )
       .map(
         ([r, n]) =>
-          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
+          `<div class="tr" style="--c:${col(r)}"><h3>${n}${xsum(Math.max(...P[r]) < 0 ? -1 : P[r].find(i => i >= 0))}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
             S.dist && T
               ? ''
               : mv(
@@ -4792,6 +4811,14 @@ function render() {
   if (f) $(f)?.focus({ preventScroll: true });
   head();
   draw();
+}
+// The crossover of a row of the table, in a few characters, and a way straight to it
+function xsum(i) {
+  const o = C().outs[i];
+  if (!o) return '';
+  const h = !o.hp.by && hs(o.hp.f),
+    l = !o.lp.by && hs(o.lp.f);
+  return `<button class="xs" data-a="xo1" data-i="${i}" aria-label="Crossover of ${esc(o.name)}">${h && l ? `${h} to ${l}` : h ? 'HP ' + h : l ? 'LP ' + l : 'No crossover'}</button>`;
 }
 // Charts
 const FR = Array.from({ length: 181 }, (_, i) => 20 * 1000 ** (i / 180)),
@@ -5266,6 +5293,10 @@ const A = {
     S.unit = S.unit === 'cm' ? 'ms' : 'cm';
     save();
     render();
+  },
+  xo1(d) {
+    S.sect = 'xo';
+    A.ch(d);
   },
   ch(d) {
     const i = +d.i,
@@ -6046,6 +6077,7 @@ const TA = {
   comp: 'Adds a Compressor page to each speaker. The official plugin hides this feature, so it may do nothing.',
   unit: 'Switches delays between milliseconds and the same distance in centimetres of air.',
   learn: 'Teaches the DSP a button of your infrared remote for this function.',
+  xo1: 'The crossover of this speaker: where its high-pass and low-pass are. Tap to change it.',
   nomea: 'Takes the measurements out of the app. The Dirac Live project is not changed.',
   tolink: '',
   conn: '',

@@ -33,6 +33,7 @@ const TA = {
   comp: 'Adds a Compressor page to each speaker. The official plugin hides this feature, so it may do nothing.',
   unit: 'Switches delays between milliseconds and the same distance in centimetres of air.',
   learn: 'Teaches the DSP a button of your infrared remote for this function.',
+  xo1: 'The crossover of this speaker: where its high-pass and low-pass are. Tap to change it.',
   nomea: 'Takes the measurements out of the app. The Dirac Live project is not changed.',
   tolink: '',
   conn: '',

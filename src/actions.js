@@ -145,6 +145,10 @@ const A = {
     save();
     render();
   },
+  xo1(d) {
+    S.sect = 'xo';
+    A.ch(d);
+  },
   ch(d) {
     const i = +d.i,
       top = S.ch < 0 || S.tab !== 'tune';

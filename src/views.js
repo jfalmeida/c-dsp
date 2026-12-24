@@ -195,7 +195,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
     )
       .map(
         ([r, n]) =>
-          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
+          `<div class="tr" style="--c:${col(r)}"><h3>${n}${xsum(Math.max(...P[r]) < 0 ? -1 : P[r].find(i => i >= 0))}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
             S.dist && T
               ? ''
               : mv(
@@ -556,6 +556,14 @@ function render() {
   if (f) $(f)?.focus({ preventScroll: true });
   head();
   draw();
+}
+// The crossover of a row of the table, in a few characters, and a way straight to it
+function xsum(i) {
+  const o = C().outs[i];
+  if (!o) return '';
+  const h = !o.hp.by && hs(o.hp.f),
+    l = !o.lp.by && hs(o.lp.f);
+  return `<button class="xs" data-a="xo1" data-i="${i}" aria-label="Crossover of ${esc(o.name)}">${h && l ? `${h} to ${l}` : h ? 'HP ' + h : l ? 'LP ' + l : 'No crossover'}</button>`;
 }
 // Charts
 const FR = Array.from({ length: 181 }, (_, i) => 20 * 1000 ** (i / 180)),
