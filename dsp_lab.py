@@ -6,7 +6,6 @@
   python3 dsp_lab.py real --write DSP verdadeiro, com escrita. Amplificadores desligados na primeira vez.
   python3 dsp_lab.py --reset      DSP falso como vem de fabrica. Sem isto, lembra-se da ultima vez.
   python3 dsp_lab.py compare      Compara o que o plugin e a app enviaram na ultima sessao.
-  python3 dsp_lab.py dump         DSP verdadeiro, so leitura: copia para dump/ o que ele guarda na flash (programa do DSP incluido).
 
 A app abre em http://localhost:8080. Ctrl+C para sair. As tramas ficam em logs/.
 """
@@ -123,8 +122,6 @@ def describe(f):
         return one % f[2] if "%" in one else one
     if c == 0x25:
         return "preset %d%s" % (f[2] + 1, ", with reset" if f[3] else "")
-    if c == 0xA1:
-        return "Dirac gain and delay"
     return "command %02X" % c
 
 
@@ -136,7 +133,7 @@ def unpack_bulk(fs):
     return words, lst
 
 
-READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x3D, 0x40, 0xA1, 0x46)
+READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x3D, 0x40, 0x46)
 
 
 def is_write(f):
@@ -282,8 +279,8 @@ class Fake:
                 return b"\x02\xab"
         elif c == 0x31:
             return bytes([5, 0x31, 2, 11, 11])
-        elif c == 0xA1:
-            return bytes([36, 0xA1, 0, 255]) + b"".join(struct.pack(">hH", -128 * k, 24 * k) for k in range(8))
+        elif c > 0x49:  # firmware 2.11 knows commands 00 to 49 and answers 00 to the rest
+            return b"\x00"
         elif c == 0x37:
             return bytes([14, 0x37]) + bytes(12)
         elif c == 0x3C:
@@ -291,7 +288,7 @@ class Fake:
                 self.big[(f[2] << 16 | f[3] << 8 | f[4]) + k] = v
         elif c == 0x3D:
             b, n = f[2] << 16 | f[3] << 8 | f[4], min(f[5], 58)
-            return bytes([5 + n, 0x3D, f[2], f[3], f[4]]) + bytes(self.big.get(b + k, 0) for k in range(n))
+            return bytes([6 + n, 0x3D, f[2], f[3], f[4]]) + bytes(self.big.get(b + k, 0) for k in range(n)) + b"\0"  # the firmware counts one byte more than it reads
         elif c in READS:
             r = self.learned.get(f.hex())
             if not r and c == 0x40:  # estado da licenca: no C-DSP o bass management vem incluido. So no DSP falso
@@ -564,53 +561,6 @@ def lan_ip():
         s.close()
 
 
-async def dump(o):
-    """Copies what the DSP keeps in its flash to dump/: read only, cmd 05 and 08."""
-    class Quiet:
-        def unsolicited(self, x):
-            pass
-    dsp = Real(o.helper)
-    await dsp.start(Quiet())
-
-    async def ask(f):
-        async with dsp.lock:
-            dsp.fut, dsp.cmd = asyncio.get_running_loop().create_future(), f[1]
-            dsp.w.write(seal(f))
-            try:
-                return await asyncio.wait_for(dsp.fut, 2)
-            except asyncio.TimeoutError:
-                return None
-    try:
-        n = await ask([5, 5, 0xFF, 0xA3, 1])
-        t = await ask([5, 5, 0xFF, 0xA4, 30])
-        p = await ask([5, 5, 0xFF, 0xD8, 1])
-        if not n or not t or len(n) < 5 or len(t) < 34:
-            sys.exit("O DSP nao respondeu a leitura da tabela de seccoes (FFA3, FFA4): %s %s" % (n and n.hex(), t and t.hex()))
-        count, sizes = n[4], [t[4 + 2 * i] | t[5 + 2 * i] << 8 for i in range(15)]
-        print("Preset ativo: %s. Seccoes: %d. Tamanhos (x256 bytes): %s" % (p[4] + 1 if p and len(p) > 4 else "?", count, sizes[:count + 1]))
-        os.makedirs(os.path.join(HERE, "dump"), exist_ok=True)
-        json.dump({"ffa3": n.hex(), "ffa4": t.hex(), "ffd8": p and p.hex()}, open(os.path.join(HERE, "dump", "table.json"), "w"))
-        for sec in range(min(count + 1, 15)):
-            want, out, first, addr = sizes[sec] * 256 or 16384, b"", True, None  # no size in the table: take 16 KB to look at
-            while len(out) < want:
-                k = min(59, want - len(out))
-                x = await ask([4, 8, sec | (0 if first else 0x80), k])
-                if not x or len(x) < 5 + k or x[1] != 8:
-                    print("  seccao %d: parou aos %d bytes (resposta %s)" % (sec, len(out), x and x[:8].hex()))
-                    break
-                if first:
-                    addr = x[2] << 16 | x[3] << 8 | x[4]
-                out, first = out + x[5:5 + k], False
-                if len(out) % 5900 < 59:
-                    print("\r  seccao %d: %d de %d bytes" % (sec, len(out), want), end="", flush=True)
-            fn = os.path.join(HERE, "dump", "section_%d.bin" % sec)
-            open(fn, "wb").write(out)
-            print("\r  seccao %d: %d bytes, endereco na flash %s -> %s" % (sec, len(out), "%06X" % addr if addr is not None else "?", fn))
-        print("Feito. Nada foi escrito no DSP.")
-    finally:
-        dsp.stop()
-
-
 async def main(o):
     real = o.mode == "real"
     if o.reset and os.path.exists(STATE):
@@ -651,7 +601,7 @@ async def main(o):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "compare", "dump"])
+    ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "compare"])
     ap.add_argument("session", nargs="?", help="compare: ficheiro de logs/ a usar")
     ap.add_argument("--write", action="store_true", help="real: deixa a app escrever no DSP")
     ap.add_argument("--cap", type=float, default=-10, help="real: volume maximo que a app pode pedir, em dB")
@@ -666,11 +616,6 @@ if __name__ == "__main__":
     o = ap.parse_args()
     if o.mode == "compare":
         compare(o.session)
-    elif o.mode == "dump":
-        try:
-            asyncio.run(dump(o))
-        except KeyboardInterrupt:
-            print("\nFechado.")
     else:
         try:
             asyncio.run(main(o))

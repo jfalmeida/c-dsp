@@ -60,7 +60,7 @@ v=r(v,"`<p class=\"note\">Firmware ${h.fw}</p>`","`<p class=\"note\">Firmware ${
 i=pre.index("function sendAll(){");j=pre.index("\n",i)
 pre=pre[:i]+"""// Live link, the way the official plugin does it: each preset has a stamp in the DSP. Same stamp and same tuning here: live at once
 let dts=[],stamped=new Set(),pend=false,pT=0,total=0,rt=0;const sig=c=>{let h=2166136261;for(const u of frames(c).values())for(const b of u)h=Math.imul(h^b,16777619);return h>>>0};
-const isW=u=>![5,0x14,0x31,0xa1].includes(u[1]),keep=()=>{if(so.size||nq.size)S.ts[S.p]=0;else{S.ts[S.p]=dts[S.p]||0;S.sg[S.p]=sig(C())}save()};
+const isW=u=>![5,0x14,0x31].includes(u[1]),keep=()=>{if(so.size||nq.size)S.ts[S.p]=0;else{S.ts[S.p]=dts[S.p]||0;S.sg[S.p]=sig(C())}save()};
 function stamp(){const t=1+Math.floor(Math.random()*1e8);dts[S.p]=t;stamped.add(S.p);tx(fr(4,255,200+4*S.p,t>>>24&255,t>>>16&255,t>>>8&255,t&255),true)}
 function adopt(){if(!live()||dev||!okDsp()||dts.length<4)return;if(S.ts[S.p]&&S.ts[S.p]===dts[S.p]&&S.sg[S.p]===sig(C())){dev=frames(C());toast('Live: every change goes straight to the DSP.');render()}else golive()}
 function golive(){if($('#dlg').open)return;sendAll()}
@@ -70,7 +70,7 @@ i=pre.index("let sq;function sync(){");j=pre.index("\n",i)
 pre=pre[:i]+"""let sq;function sync(){clearTimeout(sq);pend=true;sq=setTimeout(()=>{pend=false;if(live()&&!dev)return;const n=frames(eff()),D=[];if(dev)for(const[k,u]of n){const o=dev.get(k);if(!o||bytes(o)!==bytes(u))D.push(u)}if(D.length&&live()&&!stamped.has(S.p))stamp();D.forEach(u=>tx(u));dev=n;if(live())keep()},60)}"""+pre[j:]
 pre=r(pre,"if(p!==S.p){S.p=p;dev=null;r=1}","if(p!==S.p&&Date.now()-pT>700&&!q.some(x=>x[1]===0x25)){S.p=p;U=[];R=[];so.clear();nq.clear();dev=null;r=1;setTimeout(adopt)}")
 pre=r(pre,"if(u[1]===5){","if(u[1]===5&&a===0xffc8&&u[0]>=20){for(let i=0;i<4;i++)dts[i]=d.getUint32(4+4*i);setTimeout(adopt)}\n if(u[1]===5){")
-pre=r(pre,"fr(0xa1,255,0,0,8)])tx(f);toast('Connected. No filter is changed until you press Send all.');","fr(0xa1,255,0,0,8),rd(0xffc8,16)])tx(f);dts=[];stamped.clear();clearTimeout(rt);")
+pre=r(pre,"rd(0xff80,12)])tx(f);toast('Connected. No filter is changed until you press Send all.');","rd(0xff80,12),rd(0xffc8,16)])tx(f);dts=[];stamped.clear();clearTimeout(rt);")
 pre=r(pre,"ws.onclose=()=>{ws=null;dev=null;if(S)render()}","ws.onclose=()=>{if(!S)return;if(dev&&(pend||q.some(isW)))S.ts[S.p]=0;const again=dev||dts.length||rt;ws=null;q=[];dev=frames(C());save();render();if(again&&!bye){clearTimeout(rt);rt=setTimeout(connect,2000)}bye=false}")
 pre=r(pre,"function connect(){","let bye=false;function connect(){")
 pre=r(pre,"ws.onerror=()=>toast(","ws.onerror=()=>rt||toast(")
@@ -109,9 +109,8 @@ function got(w,by){const L=S.lis;if(L&&L[0]===S.p&&!so.size&&!nq.size){so=new Se
 function golive(){if($('#dlg').open)return;sendAll()}""")
 assert pre.count("setTimeout(adopt)")==2;pre=pre.replace("setTimeout(adopt)","setTimeout(pull)")
 pre=r(pre,"if(u[1]===0x14)for(","if(u[1]===8)pulled(u);\n if(u[1]===0x14)for(")
-pre=r(pre,"if(u[0]===36&&u[3]===255)","if(u[1]!==8&&u[0]===36&&u[3]===255)")
 pre=r(pre,"ws.onclose=()=>{if(!S)return;","ws.onclose=()=>{pl=null;gl=false;if(!S)return;")
-pre=r(pre,"const isW=u=>![5,0x14,0x31,0xa1].includes(u[1])","const isW=u=>![5,8,0x14,0x31,0xa1].includes(u[1])")
+pre=r(pre,"const isW=u=>![5,0x14,0x31].includes(u[1])","const isW=u=>![5,8,0x14,0x31].includes(u[1])")
 pre=r(pre,"keep=()=>{if(so.size||nq.size)S.ts[S.p]=0;","keep=()=>{S.lis=so.size||nq.size?[S.p,[...so],[...nq]]:null;if(so.size||nq.size)S.ts[S.p]=0;")
 pre=r(pre,"toast('Live: every change goes straight to the DSP.');render()}else golive()}","toast('Live: every change goes straight to the DSP.');render()}else{toast('Could not read the preset from the DSP.');golive()}}")
 post=r(post,"base();save();render();adopt()}","base();save();render();pull()}")

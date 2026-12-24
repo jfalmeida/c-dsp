@@ -26,7 +26,7 @@ Origem: análise estática do pacote oficial v1.14 (plugin Mac + firmware 2.11),
 | Canais do sub e modo do botão | endereço `FFE7`, 2 bytes LE: bits 0 a 11 = saídas 1 a 12, bit 15 = botão em modo sub. Escrita `06 04 FF E7 lo hi` | plugin |
 | Atraso REM out | `FF80`, uint16 LE = (segundos - 1) x 10, mínimo 4 s | plugin |
 | Atraso para desligar | `FF86`, uint16 LE = segundos x 10 | plugin |
-| Ganho e atraso do Dirac (só leitura) | `06 A1 FF 00 00 08`; resposta com 8 pares big-endian: int16 / 255 dB, uint16 / 48 ms | plugin |
+| Ganho e atraso do Dirac | **Não funciona no firmware 2.11**: `06 A1 FF 00 00 08` está no plugin, numa função que ele nunca chama, e o firmware só conhece comandos de `00` a `49` | plugin + firmware |
 | Aprender IR | `04 35 nn 01`: 1 mute, 2 vol+, 3 vol-, 4 e 5 fontes, 7 a 10 presets, 12 Dirac | plugin |
 
 ### Escritas de parâmetros (lidas no plugin, não testadas no DSP)

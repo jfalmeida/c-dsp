@@ -17,11 +17,11 @@ function rx(u){clearTimeout(busy);busy=0;const a=u[2]<<8|u[3],d=new DataView(u.b
  if(u[1]===5){if(a===0xffd8&&u[0]>=8){const p=u[4]&3;if(p!==S.p){S.p=p;dev=null;r=1}if(S.src!==u[5]){S.src=u[5];r=1}if(cur===S.vol&&!q.some(x=>x[1]===0x42))cur=S.vol=-u[6]/2;S.mute=!!u[7];head()}
   if(a===0xffe9){S.sub=12-u[4]/2;r=1}if(a===0xffe0){S.dirac=!u[4];r=1}if(a===0xffa1){S.hw.fw=nf(u[4]/100,2);r=1}if(a===0xffe7){S.hw.sub=w(4)&0xfff;S.hw.knob=!!(w(4)&0x8000);r=1}if(a===0xff80&&u[0]>=16){S.hw.rem=w(4)/10+1;S.hw.off=w(10)/10;r=1}}
  if(u[1]===0x14)for(let i=0;4+4*i+4<=u[0];i++)lvl[a+i]=d.getFloat32(4+4*i,true);
- if(u[0]===36&&u[3]===255){for(let i=0;i<8;i++){S.hw.dg[i]=d.getInt16(4+4*i)/255;S.hw.dd[i]=d.getUint16(6+4*i)/48}r=1}
+ 
  if(r&&!$('#view').contains(document.activeElement))render();pump()}
 const rd=(a,n)=>fr(5,a>>8,a&255,n),wr=(a,...b)=>tx(fr(4,a>>8,a&255,...b));
 function connect(){ws?.close();try{ws=new WebSocket(`ws://${S.host}/ws`);ws.binaryType='arraybuffer'}catch{return toast('Could not open the link. This preview blocks it; it works on the page served by the ESP32.')}
- ws.onopen=()=>{dev=null;q=[];busy=0;for(const f of[rd(0xffd8,4),rd(0xffe9,1),rd(0xffe0,1),rd(0xffa1,1),rd(0xffe7,2),rd(0xff80,12),fr(0xa1,255,0,0,8)])tx(f);toast('Connected. No filter is changed until you press Send all.');render()};ws.onmessage=e=>rx(new Uint8Array(e.data));ws.onclose=()=>{ws=null;dev=null;if(S)render()};ws.onerror=()=>toast('No answer from the ESP32 at '+S.host)}
+ ws.onopen=()=>{dev=null;q=[];busy=0;for(const f of[rd(0xffd8,4),rd(0xffe9,1),rd(0xffe0,1),rd(0xffa1,1),rd(0xffe7,2),rd(0xff80,12)])tx(f);toast('Connected. No filter is changed until you press Send all.');render()};ws.onmessage=e=>rx(new Uint8Array(e.data));ws.onclose=()=>{ws=null;dev=null;if(S)render()};ws.onerror=()=>toast('No answer from the ESP32 at '+S.host)}
 // Solo and EQ bypass are listening states: they reach the DSP but never the preset or the .xml
 function heard(){if(!nq.size)return C();const c=clone(C());nq.forEach(i=>c.outs[i].peq.forEach(p=>p.by=true));return c}
 function eff(){if(!so.size)return heard();const c=clone(heard());c.outs.forEach((o,i)=>{if(!so.has(i))o.on=false});return c}

@@ -1,14 +1,27 @@
 # Análise do firmware do C-DSP 8x12 DL (v2.11, main board)
 
-Feito a 24/12/2026 por desmontagem estática completa do `upgrade2.hex` (PIC32, MIPS32 LE) em capstone. **Nada testado no DSP real.** Ficheiro analisado: `firmware/firmware files/Device_Main_Board_v2_11_23Oct2020/upgrade2.hex` (502 KB Intel HEX → 177 KB em flash).
+Feito a 24/12/2026 por análise estática do `upgrade2.hex` (PIC32) e dos plugins oficiais DL v1.14 e normal v1.7. **Nada testado no DSP real.** Corrigido no mesmo dia: a primeira versão dizia que o programa do DSP não vinha nos pacotes e tinha vários comandos mal identificados.
 
-## Conclusão em três linhas
+## Conclusão
 
-1. **Este chip (PIC32) não faz áudio.** É o gestor de USB, flash, cartão SD e do painel remoto. O áudio (crossovers, EQ, compressor, Dirac) corre no SHARC ADSP-21489, que este firmware só alimenta com parâmetros. O programa do SHARC **não está neste ficheiro** (os 177 KB são 91% código MIPS, sem blob de dados; sem assinaturas ADSP/SHARC). Para perceber os algoritmos de áudio era preciso o firmware do SHARC, que vem por outra via.
-2. **Não há parâmetros de áudio escondidos na memória.** O mapa de parâmetros do plugin (os 896 itens do .xml) cobre **100%** das 1976 palavras guardadas em flash. Zero endereços por nomear. Ou seja: tudo o que o DSP guarda, o plugin já sabe nomear.
-3. **A única funcionalidade de áudio "escondida" é o compressor** — existe no DSP e no mapa (família `COMP_`, 84 parâmetros, um compressor por saída), mas o plugin esconde-o na UI. A nossa app já o expõe, por isso isto confirma o instinto do João, mas não é novidade para a app.
+1. **O Dirac está no programa do SHARC, e esse programa vem dentro do instalador do plugin**: `add/minidsp.bin`, 141 544 bytes no DL e 72 580 no normal. O plugin envia-o ao DSP quando a versão não é a dele ("Synchronize & Upgrade"). É por isso que instalar um plugin ou o outro, e sincronizar, liga ou tira o Dirac.
+2. **O `upgrade2.hex` não faz áudio.** É o gestor de USB, flash, cartão SD, comando com fios e IV.
+3. **Os 896 itens do plugin cobrem as 1976 palavras do preset.** Não há parâmetros guardados por nomear. O compressor por saída existe no mapa e o plugin esconde-o; a nossa app mostra-o. Falta provar que o SHARC o aplica.
 
-O resto do que encontrei são comandos de **estado e utilitários** que o plugin não usa (ler o preset atual, estados de ligação, um pino de entrada, reiniciar), mais um **bug latente na nossa app** (leitura dos ganhos do Dirac). Detalhes abaixo.
+## Onde está cada coisa do Dirac
+
+| Peça | Onde | Como se sabe |
+|---|---|---|
+| Motor (os filtros a correr) | Programa do SHARC, `add/minidsp.bin` do plugin DL | Quase o dobro do tamanho do normal; o código do plugin lê este ficheiro e envia-o |
+| Filtros calculados na medição | Flash do aparelho, por preset | Comando `39 [canal]` pergunta ao SHARC o tamanho e o endereço do filtro do canal; `3A [canal] [dados]` grava-o nesse sítio, no preset ativo |
+| Configuração (canais, nomes, slots) | Flash do aparelho, a partir de `0xC0000` | O plugin lê-a com `3D` e escreve-a em blocos |
+| Ligação ao Dirac Live | Programa `add/minidsp_dirac`, só no plugin DL | Traz os nomes dos ficheiros do SDK da Dirac; recebe os filtros do Dirac Live e tem funções para escolher e apagar slots |
+| Ligar e desligar | Comando `3F`: 0 ou 1 fixa, 2 ou mais alterna | Firmware |
+
+O firmware da main board também muda entre os dois pacotes: o DL tem 2952 bytes a mais e cinco comandos que o normal não tem (`39`, `3A`, `3F`, `43`, `44`). Os dois ficheiros têm a mesma versão e data no nome (`v2_11_23Oct2020`) mas não são iguais.
+
+### Envio do programa do DSP
+Sequência do plugin (`load_program_data`): `02 24`, depois blocos `11` com o conteúdo de `minidsp.bin`, depois `07`. O `24` arruma a flash para dar espaço ao programa novo. **A nossa app não envia nenhum destes dois, e não deve.** Trocar de programa faz-se com o plugin oficial.
 
 ## Como o firmware recebe comandos
 
@@ -24,7 +37,7 @@ Confirma e completa o que já tínhamos. A escrita (`13`/`30`) lê o byte de fla
 - **bit 0x20** = não gravar em flash (só SHARC, a tocar);
 - `80` (o que o plugin envia) = os dois.
 
-**Não há verificação de gama de endereços.** Com a flag `0x40` (só a tocar), qualquer endereço de 16 bits chega ao SHARC. Se o SHARC tiver registos ou modos para lá do que o plugin usa, são alcançáveis — mas não dá para saber quais sem o firmware do SHARC. A região 0xFF00–0xFFFF é usada para estado e handshake (versão, Dirac, carga), não para parâmetros guardados.
+**Não há verificação de gama de endereços.** Com a flag `0x20` (só a tocar), qualquer endereço de 16 bits chega ao SHARC. Se o SHARC tiver registos ou modos para lá do que o plugin usa, são alcançáveis — mas não dá para saber quais sem o firmware do SHARC. A região 0xFF00–0xFFFF é usada para estado e handshake (versão, Dirac, carga), não para parâmetros guardados.
 
 ## Tabela completa dos 43 comandos
 
@@ -41,35 +54,40 @@ Coluna "Plugin": **sim** = visto nas capturas ou documentado; **não** = não us
 | 0x07 | Marcador de fase da sincronização | sim | Interno |
 | 0x08 | **Ler o preset guardado da flash** (read-back) | **não** | **Já é a base do nosso fetch.** O plugin nunca lê de volta |
 | 0x0B | Operação de slot via SHARC+flash | interno | Não |
-| 0x11/0x12 | Stream de parâmetros para flash (sincronização) | sim | Interno |
+| 0x11 | **Programa do SHARC** para a flash | sim (upgrade) | **Não enviar** |
+| 0x12 | Stream de parâmetros para a flash (sincronização) | sim | Interno |
 | 0x13 | **Escrita de parâmetro** (int/float) c/ flags 0x20/0x40 | sim | Já usamos |
 | 0x14 | **Ler medidores** | sim | Já usamos |
 | 0x17 | Mute geral | sim | Já usamos |
 | 0x19 | Escrita de bypass de filtro | sim | Já usamos |
 | 0x1F | Põe uma flag de modo (global -0x7fec) | não | Desconhecido; sem efeito visível |
-| 0x20 | **Transação SPI em bruto** (chip select 0–15) | não | Não. Perigoso — fala direto com DAC/flash/SHARC |
-| 0x24 | **Re-download de toda a config para o SHARC** | sim | Já implícito; podíamos usar como "forçar aplicar" |
+| 0x20 | Envia uma mensagem no barramento CAN da placa (id 0x201, até 8 bytes) | não visto | Não. Provavelmente para o comando com fios |
+| 0x24 | Arruma a flash antes de receber um programa novo do SHARC | sim (upgrade) | **Não enviar** |
 | 0x25 | Trocar de preset (resposta 02 AB) | sim | Já usamos |
-| 0x26 | **Ler o preset ativo atual** | **não** | **Sim — detetar trocas feitas no comando/IR** |
+| 0x26 | Ler o preset ativo | não visto | Já temos: a app lê `FFD8` em contínuo e segue o comando com fios e o IV em cerca de 1 s |
 | 0x27 | Flag (-0x7efc) que agenda recarregar no loop | interno | Não |
-| 0x28 | Escrita em lote da lista de bypass (sincronização) | sim | Interno |
+| 0x28 | **Copiar filtros dentro do DSP** (origem, destino, 4 bytes por filtro): coeficientes e bypass, a tocar e na flash | por confirmar | Talvez: copiar um EQ com uma trama em vez de dez |
 | 0x30 | **Escrita de biquad** (27 bytes) | sim | Já usamos |
 | 0x31 | Versão de hardware/DSP (resposta 05 31 02 0B 0B) | sim | Já usamos |
 | 0x34 | Entrada digital (TOSLINK/SPDIF) | sim | Já usamos |
 | 0x35 | Aprender comando IR | sim | Já usamos |
-| 0x37 | **Ler bloco de 12 bytes de estado do SHARC** (0xA0000338) | não | Talvez — info/estado |
+| 0x37 | Ler os 12 bytes dos botões IV aprendidos | sim | Só para mostrar quais estão aprendidos |
 | 0x38 | Consultar posição em flash de um endereço | não | Diagnóstico |
-| 0x39 | Ler SHARC + bloco de estado | não | Diagnóstico |
-| 0x3A–0x3E | Internos do painel remoto / sincronização | interno | Não |
+| 0x39 | Tamanho e endereço do filtro FIR (Dirac) de um canal. Só no DL | sim (Dirac) | Não |
+| 0x3A | Gravar o filtro FIR (Dirac) de um canal. Só no DL | sim (Dirac) | Não |
+| 0x3B | Verificar os parâmetros na flash | interno | Não |
+| 0x3C | Escrever na flash, endereço de 24 bits | sim | Não |
+| 0x3D | Ler a flash, endereço de 24 bits (configuração do Dirac em `0xC0000`) | sim | Talvez: mostrar os nomes dos slots do Dirac |
+| 0x3E | Interno | interno | Não |
 | 0x3F | **Dirac on/off** (espera 300 ms) | sim | Já usamos |
-| 0x40 | **Handshake "DSP vivo"/estado de carga** | sim (arranque) | Sim — saúde da ligação |
+| 0x40 | Estado da licença | sim (arranque) | Não |
 | 0x41 | Põe global -0x7f00 e aplica | interno | Não |
 | 0x42 | **Volume geral e do sub** | sim | Já usamos |
-| 0x43 | Escrita no SHARC | interno | Não |
-| 0x44 | **Ler um pino de entrada** (PORT 0xBF886110, bit 2) | não | Talvez — estado de hardware (deteção SD? jumper? REM?) |
+| 0x43 | Envia dados ao SHARC. Só no DL, por identificar | — | Não |
+| 0x44 | Ler um pino de entrada (PORTE, bit 2). Só no DL, por identificar | — | Não |
 | 0x45 | Leitura/op no SHARC | interno | Não |
-| 0x46 | Escrita/cálculo no SHARC | interno | Não |
-| 0x49 | Stream de coeficientes do Dirac (sincronização, 0xFF00) | sim | Interno |
+| 0x46 | Leitura de 35 bytes, por identificar | — | Não |
+| 0x49 | Por identificar; apaga e escreve flash | — | **Não enviar** |
 
 ## O compressor escondido (família COMP_)
 
@@ -100,49 +118,18 @@ Além dos medidores de saída que já usamos:
 - **Meter_Out** (700–711): 12 de saída.
 - **Meter_DIRAC_In** (1960–1967) e **Meter_DIRAC_Out** (1968–1975): 8+8, entrada e saída do Dirac.
 
-## Bug latente na nossa app (verificar no DSP real)
+## Leitura de ganho e atraso do Dirac (corrigido na app)
 
-Nas capturas, a app envia a leitura dos ganhos/atrasos do Dirac como `06 A1 FF 00 00 08` — ou seja, **byte de comando 0xA1**, que está fora da gama (< 0x4A). O firmware real responde a isso com um único `00` (erro). Só "funciona" contra o nosso DSP falso porque ele é tolerante. O plugin real, nas capturas, nunca enviou 0xA1: lê por `05` (cmd 0x05) ou por `06` com o sub-id no byte seguinte. **Antes de confiar na leitura do Dirac, corrigir a trama e testar no DSP real.** (Região do Dirac: 0xFF00.)
+A app enviava `06 A1 FF 00 00 08`, copiado de uma função do plugin (`getDiracGainDelay`) que o próprio plugin nunca chama. O firmware 2.11 só conhece comandos de `00` a `49` e responde `00`. A app mostrava por isso valores que só o nosso DSP falso inventava. A leitura foi retirada, e o DSP falso passou a recusar comandos que o firmware não tem.
 
 ## Comandos a evitar
 
-- **0x20** (SPI em bruto) e **0x01/0x02** (I2C): falam diretamente com chips da placa (DAC, flash, SHARC). Sem rede de segurança; podem bloquear ou corromper o aparelho. Não usar.
-- **0x03** (reset) e **0x24** (re-download): seguros em si, mas interrompem o áudio; usar só com intenção.
+- **`11` e `24`**: substituem o programa do SHARC. Um envio a meio deixa o DSP sem programa válido.
+- **`3A`, `3C`, `06`, `49`**: escrevem diretamente na flash.
+- **`01`, `02`, `20`**: falam com outros chips e com o barramento da placa.
+- **`03`**: reinicia o DSP e corta o som.
 
 ## Limites desta análise
 
 - Tudo estático, nada testado no hardware.
-- O **programa do SHARC não está aqui** — é lá que vivem os algoritmos reais (como o compressor é implementado, se há limitador, gate, etc.). Se quisermos mesmo procurar funcionalidades de áudio por explorar, o passo seguinte é obter e desmontar o firmware do SHARC (ISA diferente, 48 bits), que não vem neste `upgrade2.hex`.
-- Os comandos marcados "interno" servem a sincronização ou o painel remoto OLED; caracterizados ao de leve, não ao detalhe.
-
-## Onde vive o Dirac e o programa do DSP (acrescentado a 24/12/2026, 04h)
-
-- O firmware do PIC32 gere **secções guardadas numa flash externa**, com nomes internos `DSP.bin`, `Para.bin` e `Bypa.bin` (strings em 0x9D032368). Pela ordem: **secção 0 = `DSP.bin`, o programa do SHARC**; secção 1 = parâmetros (as 1976 palavras); secção 2 = lista de bypass. Há pelo menos uma secção 3, que tal como a 1 depende do preset (função 0x9D0255C8): **provavelmente os filtros do Dirac de cada preset**. Por confirmar.
-- O algoritmo do Dirac corre portanto no SHARC, dentro do `DSP.bin`. O PIC32 só o guarda e o carrega no SHARC no arranque ("Downloading DSP settings file to the DSP"). No cartão SD o mesmo ficheiro chama-se `*.bin` (`INSTALL.BIN` é o de fábrica) e o firmware verifica se é "para esta placa".
-- A versão com e sem Dirac deve diferir no `DSP.bin` (e na licença), não neste `upgrade2.hex`.
-- **O comando `08` aceita a secção 0.** A função de leitura (0x9D02594C) só verifica `secção <= número de secções` (lido de `FFA3`; tamanhos em `FFA4`, 15 valores de 16 bits em páginas de 256 bytes). Ou seja, dá para **copiar o programa do SHARC do próprio aparelho**, só com leituras.
-- `python3 dsp_lab.py dump` faz isso: lê `FFA3`, `FFA4` e todas as secções para a pasta `dump/`. Não escreve nada no DSP. As secções 1 a 3 saem do preset ativo.
-- Escrita das secções: `11` = secção 0 (programa), `12` = secção 1, `06 nn` = secção nn. **Nunca enviar `11`**: reescreve o programa do SHARC.
-
-## Comparação com a versão sem Dirac (1.7) — onde está mesmo o Dirac (24/12/2026)
-
-O João mandou os dois pacotes: o DL v1.14 (com Dirac) e o C-DSP 8x12 v1.7 (sem Dirac). Comparei os dois firmwares da main board.
-
-- **A palavra "Dirac" não aparece em nenhum dos dois firmwares.** Confirma: o algoritmo do Dirac **não está na main board** (no PIC32). Corre no SHARC.
-- Os dois firmwares são quase iguais. A maioria das diferenças byte a byte é só relocação (o mesmo código em endereços ligeiramente diferentes, porque os tamanhos diferem). O DL tem ~2952 bytes de código a mais.
-- **Os dois têm a mesma tabela de 74 comandos.** O DL tem **5 comandos que o 1.7 não implementa** (no 1.7 apontam para o handler de erro):
-  - **0x3F — Dirac on/off** (o principal).
-  - 0x39 — ler SHARC + bloco de estado.
-  - 0x3A — leitura de estado.
-  - 0x43 — escrita no SHARC.
-  - 0x44 — ler um pino de entrada (0xBF886110, bit 2).
-  Ou seja, no firmware o "Dirac" resume-se ao comando de ligar/desligar e a um pouco de plumbing de estado/IO. Não há matemática de áudio aqui.
-- As strings **`DSP.bin`, `Para.bin`, `Bypa.bin`** (0x9D032368) **só existem no firmware DL**. É o código extra que o DL tem para gerir as sub-secções das definições — incluindo a dos filtros do Dirac.
-- **Nenhum dos pacotes traz o programa do SHARC como ficheiro.** Só vêm os firmwares da main board (`upgrade2.hex`) e do painel remoto (`panel.cfg`/`panel2.cfg`). O programa do SHARC (`DSP.bin`) já vive dentro do aparelho; de fábrica entra por cartão SD como `INSTALL.BIN`, que não é distribuído.
-
-### Resposta direta às perguntas
-
-- **O algoritmo do Dirac vive no SHARC ADSP-21489**, dentro do programa `DSP.bin` que está no aparelho — não neste `upgrade2.hex`, não no plugin.
-- **Os "memórias" do Dirac** (os filtros de correção que o Dirac Live calcula por medição) são uma **secção guardada por preset** na flash do aparelho, enviada para o SHARC. São geradas pela app Dirac Live no PC, não por este plugin.
-- **Não era preciso o firmware sem Dirac para localizar isto**, mas serviu de confirmação limpa: a diferença entre os dois é pequena e só de controlo.
-- **Para ir mais fundo** (ler mesmo o motor do Dirac e procurar funcionalidades de áudio por expor) o alvo é o `DSP.bin` do SHARC. Dá para o extrair do próprio aparelho do João, só com leituras, por `python3 dsp_lab.py dump` (lê a secção 0). Desmontar SHARC (ISA de 48 bits, VisualDSP) é um trabalho à parte e grande.
+- O programa do SHARC (`minidsp.bin`) foi identificado e medido, não estudado. É lá que se saberia se o compressor funciona, e o teste em bancada responde a isso mais depressa: ligar o compressor de uma saída com o threshold baixo e ver os medidores 688 a 699.

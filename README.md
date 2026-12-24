@@ -30,7 +30,6 @@ python3 dsp_lab.py          # fake DSP, opens http://localhost:8080
 python3 dsp_lab.py --lan    # same, and other devices on the network can open it
 python3 dsp_lab.py real     # real DSP over USB, read only (macOS, official plugin installed and closed)
 python3 dsp_lab.py real --write
-python3 dsp_lab.py dump     # real DSP, read only: copies what it keeps in flash to dump/
 ```
 
 `real` uses the USB helper that ships inside the official plugin. With `--write`, the volume the app can ask for is capped (`--cap`, default -10 dB). Make the first writes with the amplifiers off.
