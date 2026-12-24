@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright
 from dsp_lab import seal
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out', 'usb.txt'); os.makedirs(os.path.dirname(OUT), exist_ok=True)
 env = dict(os.environ, DSP_LAB_PAGE=os.path.join(HERE, 'test.html'))
-ok = lambda t, x: print(('ok   ' if x else 'DIFF ') + t)
+ok = lambda t, x, *m: print(('ok   ' if x else 'DIFF ') + t, *([] if x else m))
 def lab(*a): return subprocess.Popen([sys.executable, '-u', 'dsp_lab.py', *a, '--no-browser', '--idle', '2'], env=env, stdout=open(OUT, 'w'), stderr=subprocess.STDOUT)
 def out(): return open(OUT).read()
 def usb(): return [x[8:].split(':')[0] for x in out().splitlines() if x.startswith('usb') and ('ligado' in x)]
@@ -39,7 +39,7 @@ async def main():
             g = await (await b.new_context(viewport={'width': 1200, 'height': 800}, color_scheme='dark')).new_page(); g.on('pageerror', lambda e: er.append(str(e))); g.set_default_timeout(8000)
             await g.goto('http://localhost:8080/'); await g.wait_for_function("/^(Live|Read only)/.test(document.querySelector('#st').textContent)", timeout=15000); return g
         T = lambda g, x: g.evaluate('x=>__t(x)', x)
-        gone = lambda g: T(g, "(ws.onclose=null,ws.close(),1)")   # like a phone that loses the network: no chance to save
+        gone = lambda g: T(g, "(connect=()=>{},closed=()=>{},ws.onclose=null,ws.close(),1)")   # like a phone that loses the network: no chance to save
         q = lab('fake', '--reset')
         try:
             await asyncio.sleep(1.5); ok('nobody there: USB not opened', usb() == [])
@@ -70,7 +70,7 @@ async def main():
                     await A.click('#nav [data-v=dirac]'); await asyncio.sleep(2.5); t = await A.inner_text('#view'); ok('filters through the helper: says why it cannot', 'cuts the answer short' in t)
                 await gone(A); await asyncio.sleep(4); ok('  and stops after it', len(helpers()) == 0 and usb()[-1] == 'desligado'); ok('  pending change %s' % ('saved' if write else 'not written, read only'), len(rows('lab')) == (2 if write else 0))
                 A = await page(); ok('  a new page starts it again', len(helpers()) == 1 and (await T(A, 'C().outs[3].gain') == -3.5) == write)
-                subprocess.run(['kill', *helpers()]); await asyncio.sleep(6); ok('  DSP unplugged and back: the page reconnects', len(helpers()) == 1 and (await A.inner_text('#st')).startswith(('Live', 'Read only'))); await A.context.close()
+                subprocess.run(['kill', *helpers()]); await asyncio.sleep(6); ok('  DSP unplugged and back: the page reconnects', len(helpers()) == 1 and (await A.inner_text('#st')).startswith(('Live', 'Read only')), await A.inner_text('#st'), len(helpers())); await A.context.close()
             finally: q.send_signal(2); q.wait(8)
             await asyncio.sleep(.5); ok('  nothing left running', len(helpers()) == 0)
         print('errors', er); await b.close()

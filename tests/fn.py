@@ -13,10 +13,11 @@ def srv(ws):
   def on(m):
     m=bytes(m)
     if m[0]in(0xfd,0xfb):return
-    assert m[0]==0xfc;o=m[:3];i=3
+    if m[0]==0xf8:got.append(bytes([3,0x42,m[2],0]));return ws.send(bytes([0xf8,1,m[2]]))
+    assert m[0]==0xfc;o=m[:3];i=4
     while i<len(m):r=reply(m[i:i+m[i]+1]);o+=bytes([len(r)])+r;i+=m[i]+1
     ws.send(o)
-  ws.on_message(on)
+  ws.on_message(on);ws.send(b'\xfb{"dsp":true,"ro":false}')
 W=lambda:[x.hex() for x in got if x[1]in(0x13,0x30,0x19)]
 async def main():
   async with async_playwright() as p:
@@ -32,7 +33,7 @@ async def main():
       u0=await T('U.length');await drag('[data-x=hp] rect:not(.hit)',-40);print('hp drag',await T('[C().outs[2].hp.f,C().outs[3].hp.f,U.length]'),u0);await g.click('#bu');print('undo',await T('[C().outs[2].hp.f,C().outs[3].hp.f]'))
       await g.fill('#c-outs-2-hp-f','121');await g.press('#c-outs-2-hp-f','Tab');print('typed',await T('C().outs[2].hp.f'));await g.click('[data-k="outs.2.hp.f"][data-d="1"]');print('plus',await T('C().outs[2].hp.f'));await g.click('#bu')
       await g.click('.tabs [data-v=eq]');await g.click('[data-a=addb]');u0=await T('U.length');await drag('[data-n="4"] circle:nth-child(2)',30,-20);print('eq drag',await T('[C().outs[2].peq[4],C().outs[3].peq[4].f,U.length]'),u0);await g.click('[data-a=bzero]');print('removed',await T('C().outs[2].peq[4].g'))
-      await T('A.ch({i:0})');await drag('[data-x=hp] rect:not(.hit)',-90);print('tweeter guard',await T('C().outs[0].hp.f'),await T('S.guard'))
+      await T('A.ch({i:0})');await g.click('.tabs [data-v=xo]');await drag('[data-x=hp] rect:not(.hit)',-90);print('tweeter guard',await T('C().outs[0].hp.f'),await T('S.guard'))
       await g.click('.tabs [data-v=xo]');await g.fill('#c-outs-0-hp-f','900');await g.press('#c-outs-0-hp-f','Tab');print('dialog',await g.inner_text('#dt'));await g.click('#dn');print(await T('C().outs[0].hp.f'))
       await T('A.all12()');await g.click('.tabs [data-v=tim]');a=await T('C().outs.map(o=>o.delay)');await g.click('[data-a=gmove][aria-label="Left side up"]');z=await T('C().outs.map(o=>o.delay)');print('left side',[y-x for x,y in zip(a,z)])
       await g.click('[data-k=dst][data-v="5"]');await g.click('[data-a=gmove][aria-label="Right side up"]');q=await T('C().outs.map(o=>o.delay)');print('right coarse',[y-x for x,y in zip(z,q)])

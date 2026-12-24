@@ -22,7 +22,9 @@ async def main():
       if await P[1].evaluate("document.querySelector('#dlg').open"):
         if k==1:print('   guard on the phone:',await P[1].inner_text('#dt'))
         await P[1].click('#dy')
-      await P[0].wait_for_timeout(3500)
+      await P[0].wait_for_timeout(2500)
+      if await P[1].evaluate("document.querySelector('#dlg').open"):await P[1].click('#dy')  # a preset not seen before, with the tweeters open: it asks before it plays
+      await P[0].wait_for_timeout(1000)
       for g in P:
         if await g.inner_text('#st')!='Live' or await g.evaluate("document.querySelector('#dlg').open") or await T(g,'S.p')!=(k+1)%2:bad+=1
     await state('after 6 preset changes on the phone');print('pages not live, wrong preset or asking:',bad)

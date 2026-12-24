@@ -25,16 +25,21 @@ function base() {
   bas = B;
 }
 let turn = 0,
-  tk = 0;
+  tk = 0,
+  idle = 0,
+  used_ = Date.now();
+document.addEventListener('pointerdown', () => (used_ = Date.now()), true);
 setInterval(() => {
   if (!S) return;
-  const free = !q.length && !fly.length;
+  const free = !q.length && !fly.some(x => !x.poll);
   if (dsQ.length && live() && dev && !pl && free && okDsp()) dsQ.splice(0).forEach(a => tx(rd(a, 59), true));
   else if (free && !pend) autoD();
   // The bridge answers every parcel, even when the DSP does not. If one stays without an answer, the link is dead
-  if (fly.length && Date.now() - fly[0].t > 8000) return ws.close();
+  if (fly.length && Date.now() - fly[0].t > 8000) return closed(ws);
   if (pl && !pl.qt && !pl.bg) $('#st').textContent = 'Reading';
   if (gl && live() && !dev && !pl && okDsp() && ++tk % 40 === 0) pull(0, false, true);
+  // Connected to a DSP that was still starting and did not say what it is
+  if (live() && !dev && !pl && (!okDsp() || dts.length < 4) && free && ++tk % 8 === 0) for (const f of hello()) tx(f, true);
   if (total) {
     const w = [...fly.flatMap(x => x.b), ...q].filter(isW).length;
     $('#st').textContent = w ? `Sending ${Math.round(100 - (100 * w) / total)}%` : 'Live';
@@ -43,7 +48,9 @@ setInterval(() => {
   if (document.hidden) return;
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
-  if (live() && !q.length && !fly.length) {
+  // Left alone for a while: through the server, once a second is enough
+  if (live() && !fly.some(x => x.poll) && !(ON && Date.now() - used_ > 300000 && ++idle % 8)) {
+    const l = [rd(0xffd8, 4), rd(0xffe9, 1)];
     const a = cm
       ? [[688, 12]]
       : S.tab === 'signal'
@@ -57,17 +64,16 @@ setInterval(() => {
           : [];
     if (a.length) {
       const [x, n] = a[turn++ % a.length];
-      tx(fr(0x14, x >> 8, x & 255, n), true);
+      l.push(fr(0x14, x >> 8, x & 255, n));
     }
-    tx(rd(0xffd8, 4), true);
     if (dev && ++tk % 8 === 0)
       for (const [x, n] of [
         [0xffc8, 16],
-        [0xffe9, 1],
         [0xffe0, 1],
         [0xffe7, 2],
       ])
-        tx(rd(x, n), true);
+        l.push(rd(x, n));
+    ship(l, true);
   }
   if (cm && live()) {
     const v = lvl[688 + S.ch];
@@ -108,6 +114,10 @@ function grp(ids, f, v) {
   render();
 }
 const A = {
+  async out() {
+    await fetch('logout', { method: 'POST' }).catch(() => {});
+    location.replace('signin');
+  },
   tun(d) {
     if (!d.v) {
       tnO = false;
@@ -253,30 +263,36 @@ const A = {
     save();
     render();
   },
-  preset(d) {
+  preset(d, c) {
     const i = +d.i;
     if (i === S.p) return;
-    const go = () => {
-      if (live() && dev && fla) {
-        sync0();
-        commit();
-      }
-      so.clear();
-      nq.clear();
-      S.p = i;
-      U = [];
-      R = [];
-      pT = Date.now();
-      fla = null;
-      dev = live() ? null : frames(C());
-      tx(fr(0x25, i, 0));
-      base();
-      save();
-      render();
-      pull();
-    };
-    const r = risky(S.cfg[i]);
-    r ? ask('Tweeter unprotected in this preset', `${r.name} has its high-pass off, custom or below ${hz(S.guard)}.`, 'Switch anyway', go) : go();
+    // Does this browser know what the DSP has there? If not, what it would warn about is not what would play
+    const known = !live() || (S.ts[i] && S.ts[i] === dts[i] && S.sg[i] === sig(S.cfg[i])),
+      go = () => {
+        if (live() && dev && fla) {
+          sync0();
+          commit();
+        }
+        so.clear();
+        nq.clear();
+        if (!known && !S.mute && !hush) {
+          hush = S.mute = true;
+          tx(fr(0x17, 1));
+        }
+        after = c ? { p: i, c } : null;
+        tx(fr(0x25, i, 0));
+        S.p = i;
+        U = [];
+        R = [];
+        fla = null;
+        dev = live() ? null : frames(C());
+        base();
+        save();
+        render();
+        pull();
+      },
+      t = known && !c && risky(S.cfg[i]);
+    t ? ask(`Check ${t.name} in that preset`, `${why(t)} With no series capacitor, that can burn a tweeter.`, 'Switch anyway', go) : go();
   },
   step(d) {
     const v = get(C(), d.k);
@@ -345,14 +361,28 @@ const A = {
       B = parseBq(t),
       n = +d.n;
     if (!B.length || B.length > n) return toast(`Paste 1${n > 1 ? ' to ' + n : ''} complete biquad${n > 1 ? 's' : ''} (b0, b1, b2, a1, a2).`);
-    if (!B.every(stable)) return toast('Refused: at least one biquad is unstable. Check the sign of a1 and a2.');
     while (B.length < n) B.push([1, 0, 0, 0, 0]);
     const go = () =>
-      change('bq', c => {
-        for (const p of [d.k + '.x', mate(d.k + '.x')]) if (p) get(c, p.replace(/\.x$/, '')).raw = n === 1 ? B[0] : clone(B);
-      });
-    const o = C().outs[S.ch];
-    o.role === 'tw' && d.k.endsWith('.hp') ? ask('Custom tweeter high-pass', guardMsg(), 'Apply anyway', go) : go();
+      guarded(
+        'bq',
+        c => {
+          for (const p of [d.k + '.x', mate(d.k + '.x')]) if (p) get(c, p.replace(/\.x$/, '')).raw = n === 1 ? B[0] : clone(B);
+        },
+        'Apply anyway',
+      );
+    // miniDSP wants a1 and a2 with the sign opposite to the one in books. The wrong one is another filter, often a loud one
+    if (B.some(x => x[3] || x[4]) && B.every(book))
+      return ask(
+        'Sign of a1 and a2',
+        'These coefficients seem to have a1 and a2 as in books. The DSP needs them with the opposite sign, as REW exports them for miniDSP.',
+        'Change the sign and apply',
+        () => {
+          B.forEach(x => ((x[3] = -x[3]), (x[4] = -x[4])));
+          B.every(stable) ? go() : toast('Refused: with the sign changed, at least one biquad is unstable.');
+        },
+      );
+    if (!B.every(stable)) return toast('Refused: at least one biquad is unstable.');
+    go();
   },
   undo() {
     hist(U, R);
@@ -363,7 +393,7 @@ const A = {
   conn() {
     if (live()) {
       bye = true;
-      return ws.close();
+      return closed(ws);
     }
     if (lost) {
       // stop waiting for the DSP and use the app as a simulation
@@ -375,7 +405,8 @@ const A = {
       w?.close();
       return render();
     }
-    S.host = $('#host').value.trim() || 'minidsp.local';
+    if ($('#host')) S.host = $('#host').value.trim() || 'minidsp.local';
+    if (!$('#host')) lost = true;
     save();
     connect();
   },
@@ -411,7 +442,7 @@ const A = {
     toast('Now press the button on your remote.');
   },
   calc() {
-    const O = C().outs.filter(o => o.on && o.dist > 0);
+    const O = C().outs.filter(o => o.dist > 0);
     if (O.length < 2) return toast('Enter at least two distances.');
     const m = Math.max(...O.map(o => o.dist));
     S.dist = false;
@@ -437,16 +468,25 @@ const A = {
     }
   },
   cp(d) {
-    const i = +d.i;
-    ask(`Replace preset ${i + 1}?`, `"${S.cfg[i].name}" is replaced by a copy of "${C().name}" in this app.`, 'Replace', () => {
-      const c = clone(C());
-      c.name = (c.name + ' copy').slice(0, 24);
-      S.cfg[i] = c;
-      U = [];
-      R = [];
-      save();
-      render();
-    });
+    const i = +d.i,
+      c = clone(C());
+    c.name = (c.name + ' copy').slice(0, 24);
+    ask(
+      `Replace preset ${i + 1}?`,
+      live()
+        ? `The DSP changes to preset ${i + 1}, and "${S.cfg[i].name}" is replaced by a copy of "${C().name}". You stay in the copy.`
+        : `"${S.cfg[i].name}" is replaced by a copy of "${C().name}" in this app.`,
+      'Replace',
+      () => {
+        if (live()) return A.preset({ i }, c);
+        S.cfg[i] = c;
+        S.own[i] = 1;
+        U = [];
+        R = [];
+        save();
+        render();
+      },
+    );
   },
   rst(d) {
     const c = { a: antiga, n: nova, v: blank, f: () => carry(factory()) }[d.w]();
@@ -454,35 +494,38 @@ const A = {
       'Reset this preset?',
       `"${C().name}" becomes "${c.name}". You can undo it.${d.w === 'f' ? ' Outputs 1 and 2 (your tweeters) get the full range with no high-pass. Do not use it with the amplifiers on.' : ''}`,
       'Reset',
-      () => change('rst', () => (S.cfg[S.p] = c)),
+      () => change('rst', () => (S.cfg[S.p] = d.w === 'v' ? carry(c) : c)),
     );
   },
   rew() {
     const r = rew($('#rw').value),
-      i = S.ch;
-    if (!r.length) return toast('No REW filters found in that text.');
+      i = S.ch,
+      skip = r.skip;
+    if (!r.length) return toast(skip.length ? `Nothing imported. The DSP has no equivalent for: ${skip.join(', ')}.` : 'No REW filters found in that text.');
     while (r.length < 10) r.push(pk());
     const P = r.map(p => ({ ...p, f: clamp(p.f, 10, 20000), g: clamp(p.g, -16, 16), q: clamp(p.q, 0.5, 50) }));
     change('rew', c => {
       for (const j of [i, c.outs[i].lq]) if (j >= 0) c.outs[j].peq = clone(P);
     });
-    toast('Filters applied to ' + C().outs[i].name + '.');
+    toast(`${r.used} of ${r.used + skip.length} filters applied to ${C().outs[i].name}.${skip.length ? ` Not imported: ${skip.join(', ')}.` : ''}`);
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun']);
-const stop = () => {
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const stop = any => {
   const w = locked();
-  if (w) toast(w);
-  return !!w;
+  if (!w || (any && !lost && !ro)) return false; // any: does not depend on the preset being read
+  toast(w);
+  return true;
 };
+const ANY = new Set(['vol', 'sub', 'mute', 'preset', 'dirac', 'src']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop())) A[b.dataset.a](b.dataset);
+  if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop(ANY.has(b.dataset.a)))) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (/^(vol|sub)$/.test(t.id) && stop()) return head();
+  if (/^(vol|sub)$/.test(t.id) && stop(true)) return head();
   if (t.id === 'vol') setVol(+t.value);
   if (t.classList.contains('ttl')) t.style.width = (t.value.length + 1) * 0.6 + 'em';
   if (t.id === 'sub') {
@@ -495,7 +538,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
-  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
+  if (+$('#view').dataset.of !== S.p && $('#view').contains(t)) return; // typed for a preset that is not the one in use any more
+  if (!/^(host|tu|tp)$/.test(t.id) && stop(t.id === 'ps')) {
     t.blur();
     if (t.id === 'ps') t.value = S.p;
     return render();
@@ -510,27 +554,30 @@ document.addEventListener('change', e => {
     if (t.value) set(t.value + '.on', true);
     return render();
   }
+  const nv = parseFloat(t.value);
+  if (/^(cap|hold|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
   if (t.id === 'cap') {
-    S.cap = clamp(+t.value || 0, -40, 0);
+    S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
     if (S.vol > S.cap) setVol(S.cap);
     save();
     render();
   }
   if (t.id === 'hold') {
-    S.hold = clamp(Math.round(+t.value || 0), 0, 600);
+    S.hold = clamp(Math.round(nv), 0, 600);
     note('set', { hold: S.hold });
     save();
     if (dev) plan(true);
     render();
   }
   if (t.id === 'guard') {
-    S.guard = clamp(+t.value || 2000, 500, 10000);
+    S.guard = clamp(nv, 500, 10000);
     save();
     render();
   }
   if (d.h) {
+    if (isNaN(nv)) return later();
     const k = d.h,
-      v = clamp(+t.value || 0, k === 'rem' ? 4 : 0, 6553);
+      v = clamp(nv, k === 'rem' ? 4 : 0, 6553);
     S.hw[k] = +v.toFixed(1);
     const w = Math.round((k === 'rem' ? v - 1 : v) * 10);
     wr(k === 'rem' ? 0xff80 : 0xff86, w & 255, w >> 8);
@@ -547,15 +594,9 @@ document.addEventListener('change', e => {
             c.outs[k].hp = clone(s.hp);
             c.outs[k].lp = clone(s.lp);
           }
-      },
-      y = clone(C()),
-      go = () => {
-        change('copyx', put2);
-        toast('Crossover copied to ' + C().outs[j].name + '.');
       };
-    put2(y);
     t.value = '';
-    return risky(y) && !risky(C()) ? ask('Tweeter unprotected', guardMsg(), 'Copy anyway', go) : go();
+    return guarded('copyx', put2, 'Copy anyway', () => toast('Crossover copied to ' + C().outs[j].name + '.'));
   }
   if (d.copy && t.value !== '') {
     const j = +t.value;
@@ -598,7 +639,7 @@ document.addEventListener('change', e => {
           }
           toast(`Opened in preset ${S.p + 1}.`);
         };
-        r ? ask('Tweeter unprotected in this file', `${r.name} has its high-pass off, custom or below ${hz(S.guard)}.`, 'Open anyway', go) : go();
+        r ? ask(`Check ${r.name} in this file`, `${why(r)} With no series capacitor, that can burn a tweeter.`, 'Open anyway', go) : go();
       })
       .catch(x => toast(x.message));
   if (!d.p) return;
@@ -608,25 +649,38 @@ document.addEventListener('change', e => {
       nv = m && (t.value.trim() || o.name),
       nr = m ? role(nv) : 'none';
     if (m && nr !== 'none' && nr !== o.role && role(o.name) === o.role) {
-      const go = () => {
-          change('ren', c => {
-            c.outs[m[1]].name = nv;
-            c.outs[m[1]].role = nr;
-          });
-          toast(`${nv} is now a ${ROLES[nr].toLowerCase()}. The type is next to the name and in Setup.`);
+      return guarded(
+        'ren',
+        c => {
+          c.outs[m[1]].name = nv;
+          c.outs[m[1]].role = nr;
         },
-        y = clone(C());
-      y.outs[m[1]].role = nr;
-      return risky(y) && !risky(C()) ? ask('Tweeter unprotected', guardMsg(), 'Change anyway', go) : go();
+        'Change anyway',
+        () => toast(`${nv} is now a ${ROLES[nr].toLowerCase()}. The type is next to the name and in Setup.`),
+      );
     }
   }
   if (d.t === 'string' || (t.tagName === 'SELECT' && d.t !== 'number')) set(d.p, t.value.trim() || get(C(), d.p));
   else {
-    let v = parseFloat(t.value) / (+d.c || 1);
+    let v = nv / (+d.c || 1);
+    if (d.p.endsWith('.dist')) v = clamp(v, 0, 1000);
     if (d.p.endsWith('.delay')) v = Math.round(v);
     set(d.p, v);
   }
-  render();
+  later();
+});
+// The decimal comma. Chrome drops it from a number field when its own language uses a point, and 1,5 would become 15
+const comma = (1.1).toLocaleString(navigator.language).includes(',');
+document.addEventListener('beforeinput', e => {
+  if (comma || e.target.type !== 'number' || !e.data?.includes(',')) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, e.data.replace(',', '.'));
+});
+document.addEventListener('paste', e => {
+  if (e.target.type !== 'number') return;
+  e.preventDefault();
+  const v = parseFloat(e.clipboardData.getData('text').trim().replace('−', '-').replace(',', '.'));
+  if (!isNaN(v)) document.execCommand('insertText', false, comma ? String(v).replace('.', ',') : String(v));
 });
 let drt = 0;
 document.addEventListener('click', e => {
@@ -643,33 +697,42 @@ document.addEventListener('click', e => {
   save();
   render();
 });
+// Dragging a point or a crossover on the graph. It moves by what the finger moved, so nothing jumps when it is touched, and a crossover only
+// starts once the finger went sideways: a swipe up or down scrolls the page
 let dr = null;
 document.addEventListener('pointerdown', e => {
   const n = e.target.closest?.('#ec [data-n],#ec [data-x]');
   if (!n) return;
-  e.preventDefault();
-  if (stop()) return;
-  const x = n.dataset.x;
-  if (x) S.sect = 'xo';
-  else {
+  if (stop()) return e.preventDefault();
+  const x = n.dataset.x,
+    o = C().outs[S.ch];
+  if (!x) {
+    e.preventDefault();
     S.band = +n.dataset.n;
     S.sect = 'eq';
   }
-  render();
-  dr = { s: $('#ec'), x };
+  const b = x ? o[x] : o.peq[S.band],
+    // the lowest a tweeter that follows this drag may go without being asked: the limit in Setup, or where it is if somebody accepted less
+    tw = x === 'hp' ? [S.ch, o.lx].filter(i => i >= 0 && roleOf(C(), i) === 'tw').map(i => Math.min(S.guard, C().outs[i].hp.f)) : [];
+  dr = { x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
+  if (!x) render();
 });
 document.addEventListener('pointermove', e => {
   if (!dr) return;
-  const s = (dr.s = $('#ec')),
-    r = s.getBoundingClientRect(),
-    m = s._m,
-    o = C().outs[S.ch];
-  let f = 20 * 1000 ** clamp((e.clientX - r.left - m.L) / m.w, 0, 1);
+  const dx = e.clientX - dr.X,
+    dy = e.clientY - dr.Y;
+  if (!dr.go) {
+    if (dr.x ? Math.abs(dx) < 7 : Math.hypot(dx, dy) < 4) return;
+    dr.go = true;
+    if (e.pointerType === 'touch') dr.X += Math.sign(dx) * 7;
+  }
+  const m = $('#ec')?._m;
+  if (!m) return;
+  const f = clamp(dr.f * 1000 ** ((e.clientX - dr.X) / m.w), dr.min, 20000);
   if (dr.x) {
     const p = `outs.${S.ch}.${dr.x}.f`;
-    if (dr.x === 'hp' && o.role === 'tw' && o.hp.f >= S.guard) f = Math.max(f, S.guard);
     last.t = last.p === p ? Date.now() : 0;
-    set(p, +f.toPrecision(3));
+    set(p, +f.toPrecision(3), 1);
     const i = document.getElementById(pid(p));
     if (i) i.value = get(C(), p);
     return;
@@ -680,7 +743,7 @@ document.addEventListener('pointermove', e => {
   set(p + '.f', +f.toPrecision(3));
   last = { p: p + '.g', t: last.p === p + '.f' ? Date.now() : last.t };
   S.nb = S.band;
-  set(p + '.g', Math.round((m.hi - ((e.clientY - r.top - m.T) / m.h) * (m.hi - m.lo)) * 2) / 2);
+  set(p + '.g', Math.round((dr.g - (dy / m.h) * (m.hi - m.lo)) * 2) / 2);
   last = { p: k, t: Date.now() };
   for (const x of ['f', 'g']) {
     const i = document.getElementById(pid(p + '.' + x));
@@ -690,12 +753,46 @@ document.addEventListener('pointermove', e => {
 for (const x of ['pointerup', 'pointercancel'])
   document.addEventListener(x, () => {
     if (dr) {
+      if (dr.go) drt = Date.now();
       dr = null;
-      drt = Date.now();
       last = {};
       render();
     }
   });
+// The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
+// changes nothing, so the volume cannot go to the end of the bar by accident
+let bar = null;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('.trk');
+  if (!b || e.button) return;
+  const r = b.querySelector('input'),
+    w = b.getBoundingClientRect();
+  if (stop(true)) return;
+  bar = { r, id: r.id, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
+  if (bar.go) {
+    e.preventDefault();
+    r.focus({ preventScroll: true });
+    slide(e);
+  }
+});
+function slide(e) {
+  const t = bar.b - bar.a,
+    v = e.pointerType === 'mouse' ? bar.a + ((e.clientX - bar.l) / bar.w) * t : bar.v + ((e.clientX - bar.X) / bar.w) * t,
+    x = clamp(Math.round(v * 2) / 2, bar.a, bar.b);
+  if (x === +bar.r.value) return;
+  bar.r.value = x;
+  bar.r.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('pointermove', e => {
+  if (!bar) return;
+  if (!bar.go) {
+    if (Math.abs(e.clientX - bar.X) < 8) return;
+    bar.go = true;
+    bar.X = e.clientX;
+  }
+  slide(e);
+});
+for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (bar = null));
 document.addEventListener(
   'wheel',
   e => {
@@ -713,6 +810,10 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.spk')) {
     e.preventDefault();
     return A.ch(e.target.closest('.spk').dataset);
+  }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'hv') {
+    e.preventDefault();
+    return e.target.click();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) {
     e.preventDefault();
@@ -757,7 +858,10 @@ function boot(h) {
   S.dist = false;
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
-  if (!S.host && location.protocol === 'http:') S.host = location.host;
+  if (location.protocol === 'http:') S.host = location.host; // the page comes from the bridge itself
+  if (S.guard === 2000) S.guard = 5000; // the first default, for other tweeters
+  if (!Array.isArray(S.own)) S.own = [0, 1, 2, 3].map(i => (S.sg?.[i] ? 1 : 0));
+  S.cfg.forEach(c => c.ins.forEach(s => [s.hp, s.lp].forEach(x => XI[x.t] || (x.t = 'LR_4')))); // an input has room for two biquads
   S.vol = cur = Math.min(S.vol, S.cap);
   if (!(S.hold >= 0)) S.hold = 10;
   if (!Array.isArray(S.mea)) {
@@ -776,6 +880,7 @@ function boot(h) {
   dev = frames(C());
   base();
   render();
+  if (location.protocol === 'http:') lost = true; // until the DSP is there
   if (ON || location.protocol === 'http:') connect();
 }
 window.claude?.hot?.snapshot?.(() => S);

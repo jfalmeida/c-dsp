@@ -2,8 +2,10 @@
 // It checks who comes in, counts the pages and passes messages on. It does not know what they mean: every rule about the DSP is in the bridge,
 // so the app behaves the same here and on the local network.
 //
-//   GET  /car    WebSocket of the bridge. "Authorization: Bearer <key>". The first bridge to arrive sets the key.
+//   GET  /car    WebSocket of the bridge. "Authorization: Bearer <key>". The first bridge to arrive sets the key. The newest one keeps the place,
+//                and with "X-Polite: 1" it only comes in if there is none (409).
 //   POST /login  {"k": "<key>"}. Answers with a cookie that lasts a year.
+//   POST /logout Takes the cookie away.
 //   GET  /me     200 with a good cookie, 401 without.
 //   GET  /ws     WebSocket of a page. Needs the cookie.
 //
@@ -21,7 +23,7 @@ const isKey = k => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
 
 export default {
   async fetch(req, env) {
-    if (!['/car', '/login', '/me', '/ws'].includes(new URL(req.url).pathname)) return new Response('Nothing here.', { status: 404 });
+    if (!['/car', '/login', '/logout', '/me', '/ws'].includes(new URL(req.url).pathname)) return new Response('Nothing here.', { status: 404 });
     return env.CAR.get(env.CAR.idFromName('car'), { locationHint: 'weur' }).fetch(req);
   },
 };
@@ -43,21 +45,31 @@ export class Car extends DurableObject {
     try { origin = new URL(req.headers.get('Origin')).host; } catch {}
     if (origin !== url.host) return say(403);
     if (path === '/login') return req.method === 'POST' ? this.login(req, ip) : say(405);
+    if (path === '/logout') return req.method === 'POST' ? say(200, {}, { 'Set-Cookie': '__Host-dsp=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict' }) : say(405);
     if (!up) return say(426);
     if (!(await this.inside(req))) return say(401);
     return this.page();
   }
 
   // ---- Who comes in
-  async tooMany(ip) {
-    const f = await this.kv.get('f:' + ip);
-    return !!f && f.n >= WRONG && Date.now() - f.t < WAIT;
-  }
-  async wrong(ip) {
-    const k = 'f:' + ip, f = await this.kv.get(k), now = Date.now();
-    await this.kv.put(k, f && now - f.t < WAIT ? { n: f.n + 1, t: now } : { n: 1, t: now });
-    const all = await this.kv.list({ prefix: 'f:' });
-    if (all.size > 200) await this.kv.delete([...all].filter(([, v]) => now - v.t > WAIT).map(([k]) => k).slice(0, 128));
+  // One try. It is counted before it is judged, so that many at the same time count as many. A bridge left somewhere with an old password sends the
+  // same wrong key again and again: that is not guessing, and it must not keep out the good bridge behind the same phone
+  async judge(ip, k) {
+    const h = isKey(k) ? await sha(k) : '',
+      id = 'f:' + ip,
+      f = await this.kv.get(id),
+      now = Date.now(),
+      n = f && now - f.t < WAIT ? f.n : 0;
+    if (n >= WRONG && f.h !== h) return 429;
+    if (n >= WRONG || (n && f.h === h)) return 401;
+    await this.kv.put(id, { n: n + 1, t: now, h });
+    if (h !== (await this.kv.get('key'))) {
+      const all = await this.kv.list({ prefix: 'f:' });
+      if (all.size > 200) await this.kv.delete([...all].filter(([, v]) => now - v.t > WAIT).map(([k]) => k).slice(0, 128));
+      return 401;
+    }
+    await this.kv.delete(id);
+    return 200;
   }
   async setKey(k) {
     await this.kv.put({ key: await sha(k), sign: hex(crypto.getRandomValues(new Uint8Array(32))) });
@@ -71,25 +83,26 @@ export class Car extends DurableObject {
     return !!m && +m[1] > Date.now() / 1000 && !!(await this.kv.get('key')) && (await sha(await this.mac(m[1]))) === (await sha(m[2]));
   }
   async login(req, ip) {
-    const key = await this.kv.get('key');
-    if (!key) return say(409);
-    if (await this.tooMany(ip)) return say(429);
     let k;
     try { k = (await req.json()).k; } catch {}
-    if (!isKey(k) || (await sha(k)) !== key) { await this.wrong(ip); return say(401); }
-    await this.kv.delete('f:' + ip);
+    if (!(await this.kv.get('key'))) return say(409);
+    const v = await this.judge(ip, k);
+    if (v !== 200) return say(v);
     const end = String(Math.floor(Date.now() / 1000) + YEAR);
     return say(200, {}, { 'Set-Cookie': `__Host-dsp=${end}.${await this.mac(end)}; Path=/; Max-Age=${YEAR}; Secure; HttpOnly; SameSite=Strict` });
   }
 
   // ---- The bridge
   async bridge(req, ip) {
-    const k = (req.headers.get('Authorization') || '').replace(/^Bearer /, ''), key = await this.kv.get('key');
-    if (await this.tooMany(ip)) return say(429);
+    const k = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
     if (!isKey(k)) return say(401);
-    if (!key) await this.setKey(k);
-    else if ((await sha(k)) !== key) { await this.wrong(ip); return say(403); }
-    if (key) await this.kv.delete('f:' + ip);
+    if (!(await this.kv.get('key'))) await this.setKey(k);
+    else {
+      const v = await this.judge(ip, k);
+      if (v !== 200) return say(v === 401 ? 403 : v);
+    }
+    this.sweep();
+    if (req.headers.get('X-Polite') && this.live('car').length) return say(409);
     for (const w of this.ctx.getWebSockets('car')) this.drop(w, 4000, 'another bridge took its place');
     const [a, b] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(b, ['car']);
@@ -171,7 +184,10 @@ export class Car extends DurableObject {
     o.set(new Uint8Array(m), 2);
     to.send(o);
   }
-  async webSocketClose(w) { this.left(w); }
+  async webSocketClose(w, code) {
+    this.left(w);
+    try { w.close(code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code) ? code : 1000); } catch {}
+  }
   async webSocketError(w) { this.left(w); }
   left(w) {
     if (w.deserializeAttachment()?.gone) return;

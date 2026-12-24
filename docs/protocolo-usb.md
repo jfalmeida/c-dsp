@@ -41,7 +41,7 @@ Endereço em 3 bytes: `80 hi lo`. Valores em little-endian.
 - O Bessel 12 do plugin usa alpha = sin(w x raiz(3)/2). A app reproduz isso para dar os mesmos coeficientes.
 
 ### App web
-"DSP control" (artefacto de 23/12/2026, em inglês; antes "Comando do DSP"): um só ficheiro HTML, a servir pelo ESP32. Liga por WebSocket a `ws://<ESP32>/ws`, uma trama USB por mensagem binária, e espera pela resposta do DSP antes de enviar a seguinte. Exportação .xml igual à do plugin nos 896 parâmetros do ficheiro do João.
+"DSP control" (artefacto de 23/12/2026, em inglês; antes "Comando do DSP"): um só ficheiro HTML, a servir pelo ESP32. Liga por WebSocket a `ws://<ESP32>/ws` e envia as tramas em lotes numerados (`FC`, ver `acesso-online.md`). Exportação .xml igual à do plugin nos 896 parâmetros do ficheiro do João.
 
 ## Endereços (configuração de origem do DL)
 **Diferentes dos do "C-DSP 8x12 v2" do minidsp-rs: 0 de 252 nomes comuns têm o mesmo endereço. Não usar o mapa do v2.**
@@ -122,7 +122,7 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
   - `set`: definições comuns, hoje só `hold` (segundos de espera antes de gravar).
   - `m0` a `m3`, uma por preset: nome do preset; por entrada, nome e ligações de par; por saída, nome, tipo de altifalante, distância, ligações de par e a frequência/Q das bandas de EQ a 0 dB. Leva a hora da edição; ganha a mais recente.
   - `d0` a `d3`, uma por preset: a média das medições do projeto do Dirac Live, por canal, e a sessão a que pertence. Cada uma tem cerca de 4,5 kB: a ponte tem de aceitar mensagens WebSocket desse tamanho. Ganha a mais recente. Substituem a antiga `mea`.
-  - `sav`: tramas prontas a enviar quando a última página sair. `f` = o que toca e ainda não está na flash (`C0`); `u` = o que desfaz um solo ou um "sem EQ" (`A0`); `p` = preset.
+  - `sav`: tramas que gravariam as alterações desta página. `f` = o que toca e ainda não está na flash (`C0`); `u` = o que desfaz um solo ou um "sem EQ" (`A0`); `p` = preset. **Esta nota não é guardada nem reenviada.** A ponte fica com as tramas, por endereço, e esquece cada uma quando esse endereço é gravado, quando o preset muda e quando perde o DSP.
 
 ## Ligação USB a pedido (requisitos para o ESP32; feito e testado no `dsp_lab.py` com DSP falso, 24/12/2026)
 Pedido do João: USB ligado só enquanto há páginas abertas. O firmware do DSP dá uma boa razão para isso (ver "O USB ligado pode prender o DSP" em `analise-firmware.md`).
@@ -130,9 +130,11 @@ Pedido do João: USB ligado só enquanto há páginas abertas. O firmware do DSP
 2. **Enquanto está ligado, ler sempre.** Ter sempre uma leitura pendente no endpoint `0x81`, mesmo sem nada pedido. Nunca ficar ligado sem ler.
 3. **Dar por perdido quem não responde.** Um telemóvel que se afasta não se despede. Ping de 5 em 5 s, e fora ao fim de 15 s sem resposta. Se o Wi-Fi cair, não há páginas.
 4. **Esperar 10 s depois da última página**, para um recarregar da página não desligar nada.
-5. **Antes de desligar, acabar o trabalho:** se o preset em uso for o da nota `sav`, enviar as tramas `u`, depois as `f`, e se houve `f` escrever um carimbo novo. Apagar as notas `sav` e `lis`.
+5. **Antes de desligar, acabar o trabalho:** ler o preset em uso; se for o das tramas por gravar, enviar as `u`, depois as `f`, e se houve `f` escrever um carimbo novo. Se for outro, deitá-las fora. Apagar a nota `lis`.
+   - As `f` são gravadas também **antes de alguém começar a ler o preset** (`08 01`) e quando chega uma página. Assim a flash é sempre o que toca, menos solo e "sem EQ".
 6. **Desligar mesmo:** cortar a porta USB (`usb_host_lib_set_root_port_power(false)` no ESP-IDF), para o DSP ver o barramento suspenso. Parar de ler e deixar a porta viva é o pior caso.
-7. Passar às páginas os relatórios inteiros, de 64 bytes: a resposta do `39` traz dados para lá do tamanho que anuncia.
+7. **Juntar cada resposta à pergunta certa.** Uma pergunta de cada vez. O DSP também fala sem lhe perguntarem (botão, comando) e pode atrasar-se. Uma leitura repete o comando e o endereço; uma escrita só tem `00`, `01`, `FF` ou `02 xx`. Prazos: leitura 0,5 s, escrita 1 s, preset 2,5 s, Dirac 1,5 s (por medir no DSP real). Depois de um prazo falhado, perguntar `05 FFA1` antes de continuar, para deitar fora o que ainda venha.
+8. Passar às páginas os relatórios inteiros, de 64 bytes: a resposta do `39` traz dados para lá do tamanho que anuncia.
 
 Desligar por software não separa as massas: o cabo continua a ligar o ESP32 ao DSP. Se aparecer ruído de alternador, alimentar o ESP32 do mesmo ponto do DSP ou pôr um isolador USB (Full Speed).
 

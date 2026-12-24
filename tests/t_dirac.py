@@ -80,7 +80,7 @@ async def main():
             await A.click('#nav [data-v=setup]'); ok('nothing of Dirac left in Setup', 'Dirac Live' not in await text(A))
             # what was read once is not read again
             await preset(A, '0'); await A.click('#nav [data-v=dirac]'); await lines(A, 14); await asyncio.sleep(1); log = sorted(glob.glob(os.path.join(ROOT, 'logs', '*.jsonl')))[-1]; R = lambda: sum(1 for e in map(json.loads, open(log)) if e['tx'][2:4] == '3d'); n = R(); await A.reload(); await asyncio.sleep(4); ok('not read again on reload', R() == n and await A.locator('.dgr path').count() == 14)
-            W = [e['tx'] for e in map(json.loads, open(log)) if e['who'] in ('app', 'lab') and e['tx'] and int(e['tx'][2:4], 16) not in (5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d, 0x25)]
+            W = [e['tx'] for e in map(json.loads, open(log)) if e['who'] in ('app', 'lab') and e['tx'] and int(e['tx'][2:4], 16) not in (5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d, 0x25, 0x17)]  # 17: it mutes for a preset that this browser has not seen
             ok('nothing written to the DSP', not W); print('    writes', W[:5])
         finally: q.terminate(); q.wait()
         await A.context.close(); await B.context.close()  # or they would hand their measurements to the next page, as they should

@@ -145,11 +145,14 @@ READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x38, 0x39, 0x3D, 0x40, 0x46)
 
 APP = (0x05, 0x08, 0x14, 0x31, 0x38, 0x39, 0x3D, 0x04, 0x13, 0x17, 0x19, 0x25, 0x30, 0x34, 0x35, 0x3F, 0x42)  # all that the app uses. Nothing else gets to the DSP
 
+SHORT = {0x05: 5, 0x08: 4, 0x14: 5, 0x38: 4, 0x3D: 6, 0x04: 5, 0x13: 9, 0x19: 5, 0x30: 27}  # sizes without which a frame makes no sense
+
 
 def allowed(f):
     """Command 04 writes to any register, so only to the ones the app has: subwoofer channels and knob, power times, preset stamps."""
-    a = f[2] << 8 | f[3]
-    return f[1] in APP and (f[1] != 4 or a in (0xFFE7, 0xFF80, 0xFF86, 0xFFC8, 0xFFCC, 0xFFD0, 0xFFD4))
+    if f[1] not in APP or f[0] < SHORT.get(f[1], 3):
+        return False
+    return f[1] != 4 or f[0] == {0xFFE7: 6, 0xFF80: 6, 0xFF86: 6, 0xFFC8: 8, 0xFFCC: 8, 0xFFD0: 8, 0xFFD4: 8}.get(f[2] << 8 | f[3])
 
 
 def is_write(f):
@@ -252,6 +255,7 @@ def flatten(V):
 # ---------- Fake DSP ----------
 class Fake:
     title = "DSP falso"
+    lag = 0
 
     def __init__(self, projects=None):
         self.mem = bytearray(65536)
@@ -357,9 +361,10 @@ class Fake:
         """Bit 40 of the first address byte: flash only. Bit 20: working memory only. Read in the firmware, not yet seen on a real DSP."""
         if not flag & 0x40:
             self.ram[a] = v
+        elif a not in self.ram:  # saved but not played: what plays stays what it was
+            self.ram[a] = self.word(a)
         if not flag & 0x20:
             self.sets[self.mem[0xFFD8] & 3][a] = v
-
 
     def meter(self, a):
         s, vol = self.word, -self.mem[0xFFDA] / 2
@@ -379,6 +384,8 @@ class Fake:
         c, m = f[1], self.mem
         a = f[2] << 8 | f[3] if len(f) > 4 else 0
         p = f[3] << 8 | f[4] if len(f) > 5 else 0
+        if self.lag:
+            await asyncio.sleep(self.lag)
         if not self.attached:  # nobody at the other end of the USB cable
             return None
         if c == 0x05:
@@ -407,7 +414,7 @@ class Fake:
         elif c == 0x34:
             m[0xFFD9] = m[0xFFA9] = f[2]
         elif c == 0x3F:
-            m[0xFFE0] = f[2]
+            m[0xFFE0] = f[2] if f[2] < 2 else 1 - m[0xFFE0]
         elif c in (0x12, 0x06):
             self.bulk.append(f)
         elif c == 0x07:
@@ -462,6 +469,8 @@ class Fake:
             if not r and c == 0x40:  # estado da licenca: no C-DSP o bass management vem incluido. So no DSP falso
                 r = "044000b1"
             return bytes.fromhex(r) if r else None
+        elif c not in (0x02, 0x04, 0x13, 0x30, 0x19, 0x42, 0x17, 0x34, 0x35, 0x3F):
+            return b"\x00"
         return b"\x01"
 
 
@@ -470,7 +479,7 @@ class Real:
     title = "DSP verdadeiro por USB"
 
     def __init__(self, path):
-        self.path, self.fut, self.cmd, self.proc = path, None, 0, None
+        self.path, self.fut, self.cmd, self.proc, self.late = path, None, b"", None, False
         self.lock = asyncio.Lock()
         self.learned = {}
 
@@ -487,7 +496,8 @@ class Real:
         print("A ligar ao DSP. Se demorar, ve o cabo USB e a alimentacao, e se o plugin oficial ou o Dirac estao abertos.")
         for _ in range(60):
             if not self.proc or self.proc.poll() is not None:
-                self.proc = subprocess.Popen([self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TERM="xterm"))
+                self.proc = subprocess.Popen([self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TERM="xterm"),
+                                             start_new_session=True)  # Ctrl+C is for us: there may be something to save before the helper goes
             try:
                 self.r, self.w = await asyncio.open_connection("127.0.0.1", PORT)
                 break
@@ -496,6 +506,7 @@ class Real:
         else:
             self.stop()
             raise OSError("O auxiliar nao encontrou o DSP em 60 segundos.")
+        self.late = False
         self.task = asyncio.ensure_future(self.read())
 
     async def close(self):
@@ -508,6 +519,11 @@ class Real:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
+            try:
+                self.proc.wait(2)  # or the next one would connect to it while it goes
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.proc = None
 
     async def read(self):
         rest = b""
@@ -521,22 +537,29 @@ class Real:
                 return self.hub.lost()
             reps, rest = split_replies(rest + d)
             for x in reps:
-                if self.fut and not self.fut.done() and (self.cmd not in READS or (len(x) > 1 and x[1] == self.cmd) or x == b"\xff"):
+                if self.fut and not self.fut.done() and self.answers(self.cmd, x):
                     self.fut.set_result(x)
-                else:
+                elif not self.late:
                     self.hub.unsolicited(x)
+
+    @staticmethod
+    def answers(f, x):
+        """Is x the answer to f? The DSP also says things nobody asked (the knob, the remote), and can be late. A read repeats the command and the
+        address. A write is answered by 00, 01, FF or 02 and a code."""
+        c = f[1]
+        if c in READS:
+            return x == b"\xff" or len(x) > 1 and x[1] == c and (c not in (0x05, 0x14, 0x38) or x[2:4] == f[2:4]) and (c != 0x3D or x[2:5] == f[2:5])
+        return x in (b"\0", b"\1", b"\xff") or len(x) == 2 and x[0] == 2
 
     async def request(self, f):
         async with self.lock:
-            if self.w.is_closing():
-                return None
-            self.fut, self.cmd = asyncio.get_running_loop().create_future(), f[1]
-            self.w.write(f)
-            try:
-                x = await asyncio.wait_for(self.fut, 0.5)
-            except asyncio.TimeoutError:
-                return None
-            if f[1] in READS and f[1] != 0x14 and self.learned.get(f.hex()) != x.hex():
+            if self.late:  # the last one was not answered in time. A question that only has one answer clears what may still come before it
+                if await self.send(seal([5, 5, 0xFF, 0xA1, 1]), 0.5) is None:
+                    return None
+                self.late = False
+            x = await self.send(f, {0x25: 2.5, 0x3F: 1.5}.get(f[1], 0.5 if f[1] in READS else 1))
+            self.late = x is None
+            if x is not None and f[1] in READS and f[1] != 0x14 and self.learned.get(f.hex()) != x.hex():
                 self.learned[f.hex()] = x.hex()
                 try:
                     old = json.load(open(LEARNED))
@@ -546,17 +569,107 @@ class Real:
                 json.dump(old, open(LEARNED, "w"), indent=1)
             return x
 
+    async def send(self, f, limit):
+        if self.w.is_closing():
+            return None
+        self.fut, self.cmd = asyncio.get_running_loop().create_future(), f
+        self.w.write(f)
+        try:
+            return await asyncio.wait_for(self.fut, limit)
+        except asyncio.TimeoutError:
+            return None
+
+
+# ---------- A page, on the local network or through the server ----------
+class Page:
+    """Has a queue and a task, so that a slow answer to one page does not hold the others, and its link can be read meanwhile. It is told when the
+    DSP is there (FB + {"dsp": true}) and when it is not. What it asks while it is not is thrown away: nothing is kept to do later."""
+
+    def __init__(self, hub, who, send):
+        self.hub, self.who, self.send, self.q, self.ready = hub, who, send, asyncio.Queue(), False
+        hub.pages.add(self)
+        self.task = asyncio.ensure_future(self.run())
+
+    def put(self, d):
+        if d[:1] == b"\xfb":
+            return self.hub.settings(self.who, d, self.send)
+        self.q.put_nowait(d)
+
+    def tell(self, there):
+        self.send(b"\xfb" + json.dumps({"dsp": there, "ro": self.hub.ro()}).encode())
+
+    async def open(self):
+        await self.hub.need()
+        self.hub.left()  # in case the page went away meanwhile: closes the USB if nobody is there in a while
+
+    async def run(self):
+        hub = self.hub
+        while True:
+            try:
+                await asyncio.shield(self.open())
+                break
+            except OSError as x:
+                print("usb     " + str(x))
+                self.tell(False)
+                await asyncio.sleep(5)
+        hub.clients.add(self.send)
+        while not self.q.empty():  # asked before the DSP was there: too old to be of use
+            self.q.get_nowait()
+        self.tell(True)
+        hub.apps.add(self.send)  # from now on it gets the copies and the notes
+        await asyncio.shield(hub.flush())
+        for d in list(hub.notes.values()):  # what the pages told each other and is not in the DSP, such as who is on solo
+            self.send(d)
+        self.ready = True
+        while True:
+            d = await self.q.get()
+            if d is None:
+                return self.end()
+            try:
+                await asyncio.shield(hub.message(self.who, d, self.send))  # what was started is finished, and told to the others, even if this page goes
+            except Exception as x:
+                print("%-7s ERRO com %s: %r" % (self.who, d[:20].hex(), x))
+
+    def out(self):
+        self.task.cancel()
+        self.hub.clients.discard(self.send)
+        self.hub.apps.discard(self.send)
+
+    def gone(self):
+        """The page closed. The last thing a page does is send its changes to be saved: they are here, waiting their turn, and are done first."""
+        if self.ready:
+            self.q.put_nowait(None)
+        else:
+            self.end()
+
+    def end(self):
+        self.out()
+        self.hub.pages.discard(self)
+        self.hub.left()
+
+    def again(self):
+        """The DSP went away: wait for it."""
+        self.out()
+        self.ready = False
+        self.tell(False)
+        self.task = asyncio.ensure_future(self.run())
+
 
 # ---------- Hub: the plugin over TCP, the app over WebSocket ----------
 class Hub:
     def __init__(self, dsp, write, cap):
         self.dsp, self.write, self.cap, self.clients, self.apps, self.echo, self.notes = dsp, write, cap, set(), set(), True, {}
-        self.is_open, self.gate, self.idle, self.bye, self.socks = False, None, 10, None, set()
+        self.is_open, self.gate, self.idle, self.bye, self.pages = False, None, 10, None, set()
+        self.unsaved, self.undo, self.preset = {}, {}, None  # by address: (page, frame). See "What is still to be saved"
+        self.seen = {}
+        self.target, self.ramp, self.last = None, None, 0  # volume on its way up, in the units of the DSP: half dB down from the maximum
         self.coming = 0  # clients waiting for the link to open
         self.projects = Projects(None)
         self.turn = asyncio.Lock()  # one page at a time: a batch is not mixed with the frames of another page
         self.locals, self.tunnel = set(), Tunnel(self)
         os.makedirs(LOGS, exist_ok=True)
+        for old in sorted(glob.glob(os.path.join(LOGS, "*.jsonl")))[:-20]:
+            os.remove(old)
         self.path = os.path.join(LOGS, time.strftime("%Y-%m-%d_%H%M%S.jsonl"))
         self.log = open(self.path, "w")
         self.quiet = 0
@@ -576,7 +689,7 @@ class Hub:
             self.coming -= 1
 
     def left(self):
-        if not self.clients and self.is_open:
+        if not self.pages and not self.clients and self.is_open:
             if self.bye:
                 self.bye.cancel()
             self.bye = asyncio.ensure_future(self.let_go())
@@ -585,48 +698,103 @@ class Hub:
         await asyncio.sleep(self.idle)
         self.bye = None  # from here on it goes to the end: a page that arrives now waits, and opens the link again
         async with self.gate:
-            if self.clients or self.coming or not self.is_open:
+            if self.pages or self.clients or self.coming or not self.is_open:  # pages: also the ones still waiting for the DSP
                 return
-            await self.save_pending()
-            self.is_open = False
-            await self.dsp.close()
+            await self.shut()
             print("usb     desligado: nenhuma pagina aberta")
 
-    async def save_pending(self):
-        """The last page leaves a note with two lists of writes, ready to send. f: changes that play but are not in the flash yet.
-        u: what takes out a solo or a "no EQ", so that the car is not left with one speaker playing."""
-        d = self.notes.pop("sav", None)
+    async def shut(self):
+        """Save, and let go of the USB whatever happens."""
         try:
-            v = json.loads(d[1:].decode())["v"] if d else {}
-            fu = [[bytes.fromhex(x) for x in v.get(k, [])[:200]] for k in "fu"]
-        except (ValueError, TypeError, AttributeError):
-            return
-        fs, us = ([f for f in fs if len(f) > 5 and f[1] in (0x13, 0x30) and f[2] == flag and split_frames(f)[0] == [f]] for fs, flag in zip(fu, (0xC0, 0xA0)))
+            async with self.turn:
+                await self.save_pending(True)
+        except Exception as x:
+            print("usb     erro a gravar: %r" % x)
+        self.forget()
+        await self.dsp.close()
+
+    def forget(self):
+        """The link with the DSP ends. What was only playing may be gone when it is back, a solo too."""
+        self.is_open, self.unsaved, self.undo, self.preset, self.target, self.seen = False, {}, {}, None, None, {}
+        self.notes.pop("lis", None)
+
+    # What is still to be saved. A change plays at once and goes to the flash a few seconds later, and the page that made it may be gone by then.
+    # So each page tells (note "sav") which writes would save its changes (f) and which would take out its solo or "no EQ" (u). The bridge keeps
+    # them by address and forgets each one as soon as it is not true any more: somebody saved that address, the preset changed (the DSP loads the
+    # flash again), or the link to the DSP was lost (it may have lost power). They are written when a page arrives, so that what it reads is
+    # what plays, and before the USB is closed.
+    def pending(self, v, send):
+        for d, k, flag in ((self.unsaved, "f", 0xC0), (self.undo, "u", 0xA0)):
+            for a in [a for a, (who, _) in d.items() if who is send]:
+                del d[a]
+            if v.get("p") != self.preset:
+                continue
+            for x in v.get(k, [])[:2000]:
+                f = bytes.fromhex(x)
+                if len(f) > 9 and split_frames(f)[0] == [f] and f[1] in (0x13, 0x30) and f[2] == flag:
+                    d[f[3:5]] = (send, f)
+
+    def wrote(self, f):
+        """A write got to the DSP."""
+        if f[1] in (0x13, 0x30):
+            n = (f[0] - 5) // 4 if f[1] == 0x13 else 1
+            for k in range(n):
+                a = ((f[3] << 8 | f[4]) + k).to_bytes(2, "big")
+                if not f[2] & 0x20:
+                    self.unsaved.pop(a, None)
+                if not f[2] & 0x40 and a in self.undo and self.undo[a][1][5:] == f[5:]:
+                    del self.undo[a]
+        elif f[1] in (0x25, 0x12, 0x07, 0x03, 0x02):
+            self.unsaved, self.undo = {}, {}
+            self.preset = f[2] & 3 if f[1] == 0x25 else self.preset
+
+    async def sure(self, f):
+        """One of our own frames, with the turn taken. Tries three times."""
+        for _ in range(3):
+            rep = await self.dsp.request(f)
+            if is_write(f):
+                self.note("lab", f, rep, "ficou por gravar")
+            if rep:
+                return rep
+        return None
+
+    async def save_pending(self, end):
+        """With the turn taken. end: nobody is left, so also take out a solo or a "no EQ", not to leave the car with one speaker playing."""
+        fs, us = [f for _, f in self.unsaved.values()], [f for _, f in self.undo.values()] if end else []
         if not fs and not us:
             return
-        if isinstance(self.dsp, Real) and not self.write:
+        if self.ro():
             return print("usb     %d alteracoes por gravar, mas so ha leitura" % len(fs))
-        now = await self.dsp.request(seal([5, 5, 0xFF, 0xD8, 1]))
-        if not now or now[4] != v.get("p"):
-            return print("usb     %d alteracoes perdidas: o preset ja era outro" % len(fs))
-        for f in us:
-            self.note("lab", f, await self.dsp.request(f), "tira o solo ou o sem EQ")
-        for f in fs + ([seal([8, 4, 0xFF, 0xC8 + 4 * now[4], *os.urandom(4)])] if fs else []):
-            self.note("lab", f, await self.dsp.request(f), "ficou por gravar")
-        self.notes.pop("lis", None)
+        now = await self.sure(seal([5, 5, 0xFF, 0xD8, 1]))
+        if not now or len(now) < 5 or now[4] & 3 != self.preset:
+            self.unsaved, self.undo = {}, {}
+            return print("usb     %d alteracoes por gravar perdidas: %s" % (len(fs), "o preset ja e outro" if now else "o DSP nao responde"))
+        done = []
+        for f in us + fs + ([seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])] if fs else []):
+            if not await self.sure(f):
+                print("usb     o DSP nao aceitou %s" % describe(f))
+                continue
+            self.wrote(f)
+            done.append(f)
+        for k in range(0, len(done), 40):
+            self.tell(done[k:k + 40], None)
 
     def ro(self):
         return isinstance(self.dsp, Real) and not self.write
 
     def lost(self):
-        """The DSP went away. Drop the pages: they come back by themselves, and the first one opens the link again."""
-        self.is_open = False
+        """The DSP went away. The pages are told, and wait for it."""
+        self.forget()
         self.dsp.stop()
-        for w in list(self.socks):
-            w.close()
-        self.tunnel.again()
+        for p in list(self.pages):
+            p.again()
 
     def note(self, who, f, rep, extra=""):
+        poll = f and f[1] == 0x14 or f and f[1] == 5 and f[2] == 0xFF
+        if poll and (f[1] == 0x14 or self.seen.get(f) == rep) and rep is not None:
+            return  # the pages ask these several times a second: only what changed is worth keeping
+        if poll:
+            self.seen[f] = rep
         self.log.write(json.dumps({"t": round(time.time(), 3), "who": who, "tx": f.hex() if f else "", "rx": rep.hex() if rep is not None else None, "note": extra}) + "\n")
         self.log.flush()
         if f and f[1] == 0x14 or f and f[1] == 0x08 and f[2] & 128 or f and f[1] == 0x05 and f[2:4] == b"\xff\xd8" and who in ("app", "online") or f and f[1] == 5 and f[2:4] == b"\xff\xda" and self.quiet:
@@ -652,14 +820,28 @@ class Hub:
                     self.note(who, f, None, "TRAVADO: so leitura, corre com --write")
                     return b"\x01", None
                 if f[1] == 0x42 and f[2] < -2 * self.cap:
-                    g = bytearray(f[:-1])
-                    g[2] = int(-2 * self.cap)
-                    f, extra = seal(g), "volume limitado a %g dB" % self.cap
+                    f, extra = seal([*f[:2], int(-2 * self.cap), *f[3:-1]]), "volume limitado a %g dB" % self.cap
+            if f[1] == 0x42 and f[2] == 0xFF and f[0] > 3:  # only the subwoofer: the volume stays what it is now, not what the page thinks it is
+                v = await self.volume()
+                if v is None:
+                    return None, None
+                f = seal([*f[:2], v, *f[3:-1]])
+            if f[1] == 0x08 and f[2] == 1:  # someone is about to read the preset from the flash: let it hold what plays
+                await self.save_pending(False)
         rep = await self.dsp.request(f)
         if rep is None:
-            extra = (extra + " NAO CONHECO ESTA RESPOSTA").strip() if isinstance(self.dsp, Fake) else extra
+            extra = (extra + " NAO CONHECO ESTA RESPOSTA").strip() if isinstance(self.dsp, Fake) else (extra + " sem resposta a tempo").strip()
         self.note(who, f, rep, extra)
-        return rep, f if is_write(f) else None
+        if f[1] == 5 and f[2:4] == b"\xff\xd8" and rep and len(rep) > 4 and rep[4] & 3 != self.preset:
+            if self.preset is not None:  # changed at the knob or the remote: the DSP has loaded the flash of the new one
+                self.unsaved, self.undo = {}, {}
+            self.preset = rep[4] & 3
+        if not is_write(f):
+            return rep, None
+        if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
+            return None, seal([3, 7, 2])
+        self.wrote(f)
+        return rep, f
 
     def tell(self, fs, send):
         """Every other open page gets a copy of what was written, marked with FE in front, so it can follow without reading the preset again."""
@@ -676,15 +858,23 @@ class Hub:
         self.tell([w] if w else [], send)
 
     async def batch(self, who, d, send):
-        """FC, 2 bytes with a number chosen by the page, frames. Runs them in a row and answers once: FC, the same number, and for each frame
-        the size of the reply (0: none) and the reply. Over a slow network this costs one trip instead of one per frame.
+        """FC, 2 bytes with a number chosen by the page, the preset its writes are for (FF: any), frames. Runs them in a row and answers once: FC,
+        the same number, and for each frame the size of the reply (0: none) and the reply. Over a slow network this costs one trip instead of one
+        per frame. If the DSP is on another preset (the knob, the remote), the writes to the preset are not made and the reply is one byte, FE.
         It always answers: if the DSP misses three in a row, the rest is not tried."""
-        fs, bad, rest = split_frames(d[3:])
-        if bad or rest or len(d) < 3:
+        fs, bad, rest = split_frames(d[4:])
+        if bad or rest or len(d) < 4:
             self.note(who, None, bad + rest, "LOTE INVALIDO")
-        out, done, miss = d[:3], [], 0
+        out, done, miss, other = d[:3], [], 0, False
         async with self.turn:
+            if len(d) > 3 and d[3] < 4 and any(self.bound(f) for f in fs):
+                await self.one(who, seal([5, 5, 0xFF, 0xD8, 1]))
+                other = self.preset != d[3]
             for f in fs:
+                if other and self.bound(f):
+                    self.note(who, f, None, "TRAVADO: era para o preset %d" % (d[3] + 1))
+                    out += b"\1\xfe"
+                    continue
                 rep, w = (None, None) if miss > 2 else await self.one(who, f)
                 miss = miss + 1 if rep is None else 0
                 out += bytes([len(rep)]) + rep if rep else b"\0"
@@ -694,28 +884,86 @@ class Hub:
         for k in range(0, len(done), 40):
             self.tell(done[k:k + 40], send)
 
+    @staticmethod
+    def bound(f):
+        """Does this write belong to one preset?"""
+        return f[1] in (0x13, 0x30, 0x19) or f[1] == 4 and 0xC8 <= f[3] <= 0xD7
+
+    # Volume: a page says from where to where (F8, from, to). If the volume is not where the page thinks, the knob has moved it meanwhile and the
+    # page is told instead (F8, 0, volume). Down goes at once; up goes in steps of 1.5 dB, here and not in the page, so that a slow or lost link
+    # cannot make a jump. Touching the knob on the way stops it.
+    async def volume(self):
+        v = await self.dsp.request(seal([5, 5, 0xFF, 0xDA, 1]))
+        return v[4] if v and len(v) > 4 else None
+
+    async def set_volume(self, who, d, send):
+        a, b = d[1], d[2]
+        async with self.turn:
+            v = await self.volume()
+            t = v if self.target is None else self.target
+            if v is None or self.ro() or not min(v, t) - 2 <= a <= max(v, t) + 2:
+                return send(bytes([0xF8, 0, 255 if v is None else v]))
+            if isinstance(self.dsp, Real):
+                b = max(b, int(-2 * self.cap))
+            self.target, self.last = None, v
+            if b >= v:
+                await self.one(who, seal([3, 0x42, b]))
+                self.last = b
+            else:
+                self.target = b
+                if not self.ramp or self.ramp.done():
+                    self.ramp = asyncio.ensure_future(self.up())
+        send(bytes([0xF8, 1, b]))
+
+    async def up(self):
+        while True:
+            async with self.turn:
+                v = await self.volume() if self.is_open else None
+                if self.target is None:
+                    return
+                if v is None or v != self.last:
+                    self.target = None
+                    for send in list(self.apps) if v is not None else []:
+                        send(bytes([0xF8, 0, v]))
+                    return
+                self.last = max(v - 3, self.target)
+                await self.one("app", seal([3, 0x42, self.last]))
+                if self.last == self.target:
+                    self.target = None
+                    return
+            await asyncio.sleep(0.09)
+
+    def settings(self, who, d, send):
+        """FB. Works with the DSP away too."""
+        if who == "app":  # Setup, Online access. Never from a page that came through the server
+            return self.tunnel.settings(d[1:], send)
+        try:  # the numbers of the page that measures the link
+            x = json.loads(d[1:3000].decode())["res"]
+        except (ValueError, KeyError, TypeError):
+            return
+        with open(os.path.join(HERE, "medidas.jsonl"), "a") as f:
+            f.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "medidas": x}) + "\n")
+        print("online  medidas: " + json.dumps(x)[:300])
+
     async def message(self, who, d, send):
         """From a page. The first byte says what it is; anything under F0 is the size of a bare frame."""
         c = d[0] if d else 0
         if c == 0xFC:
             await self.batch(who, d, send)
+        elif c == 0xF8 and len(d) == 3:
+            await self.set_volume(who, d, send)
         elif c == 0xFD:  # a note from one page to the others: keep the last of each kind and pass it on, never to the DSP
             try:
-                self.notes[str(json.loads(d[1:].decode())["k"])[:20]] = d
-            except (ValueError, KeyError, TypeError):
+                m = json.loads(d[1:].decode())
+                k = str(m["k"])[:20]
+                if k == "sav":
+                    return self.pending(m["v"], send)
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return
+            if k in self.notes or len(self.notes) < 40:
+                self.notes[k] = d
             for other in list(self.apps):  # the sender too: every page then sees the notes in the same order and ends up the same
                 other(d)
-        elif c == 0xFB and who == "app":  # Setup, Online access. Never from a page that came through the server
-            self.tunnel.settings(d[1:], send)
-        elif c == 0xFB:  # the numbers of the page that measures the link
-            try:
-                x = json.loads(d[1:3000].decode())["res"]
-            except (ValueError, KeyError, TypeError):
-                return
-            with open(os.path.join(HERE, "medidas.jsonl"), "a") as f:
-                f.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "medidas": x}) + "\n")
-            print("online  medidas: " + json.dumps(x)[:300])
         elif c < 0xF0:
             fs, bad, rest = split_frames(d)
             if bad or rest:
@@ -723,12 +971,9 @@ class Hub:
             for f in fs:
                 await self.handle(who, f, send)
 
-    def come(self, send):
-        """A page is in: from now on it gets the copies and the notes, starting with the ones kept."""
-        self.clients.add(send)
-        self.apps.add(send)
-        for d in self.notes.values():  # what the pages told each other and is not in the DSP, such as who is on solo
-            send(d)
+    async def flush(self):
+        async with self.turn:
+            await self.save_pending(False)
 
     async def plugin(self, r, w):
         print("plugin  ligou-se")
@@ -768,12 +1013,6 @@ class Hub:
             if h.get("origin", "").split("//")[-1] != h.get("host"):
                 w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 return w.close()
-            try:
-                await self.need()
-            except OSError as x:
-                print("usb     " + str(x))
-                w.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                return w.close()
             key = base64.b64encode(hashlib.sha1((h["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
             w.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % key).encode())
             return await self.socket(r, w)
@@ -808,10 +1047,9 @@ class Hub:
             if not w.is_closing():
                 w.write(bytes([128 | op]) + (bytes([len(x)]) if len(x) < 126 else bytes([126]) + struct.pack(">H", len(x))) + x)
         send = lambda x: raw(2, x)
-        self.come(send)
-        self.socks.add(w)
         self.locals.add(send)
-        seen = [time.time()]
+        send(self.tunnel.status())
+        page, seen = Page(self, "app", send), [time.time()]
 
         async def alive():
             """A phone that walks away never says goodbye: ask every 5 seconds, and drop who does not answer for 15."""
@@ -822,7 +1060,6 @@ class Hub:
                     return w.transport.abort()
                 raw(9, b"")
         ping = asyncio.ensure_future(alive())
-        send(self.tunnel.status())
         try:
             while True:
                 a, b = await r.readexactly(2)
@@ -839,18 +1076,16 @@ class Hub:
                     break
                 if op == 9:
                     raw(10, d)
-                if op == 2:
-                    await self.message("app", d, send)
+                if op == 2 and d:
+                    page.put(d)
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
-        ping.cancel()
-        self.clients.discard(send)
-        self.apps.discard(send)
-        self.socks.discard(w)
-        self.locals.discard(send)
-        w.close()
-        print("app     desligou-se")
-        self.left()
+        finally:
+            ping.cancel()
+            self.locals.discard(send)
+            page.gone()
+            w.close()
+            print("app     desligou-se")
 
 
 # ---------- Online access: pages that come through the server on the internet (server/worker.js) ----------
@@ -860,7 +1095,7 @@ class Tunnel:
 
     def __init__(self, hub):
         self.hub, self.on, self.host, self.key, self.next = hub, False, "", None, None  # next: a new key the server does not have yet
-        self.state, self.task, self.w, self.pages = "off", None, None, {}
+        self.state, self.task, self.w, self.pages, self.polite = "off", None, None, {}, False
         try:
             d = json.load(open(TUNNEL))
             self.on, self.host, self.key, self.next = bool(d["on"]), str(d["host"]), d.get("key"), d.get("next")
@@ -872,13 +1107,13 @@ class Tunnel:
             json.dump({"on": self.on, "host": self.host, "key": self.key, "next": self.next}, f)
 
     def status(self, err=None):
-        d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages), "ro": self.hub.ro()}
+        d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages)}
         return b"\xfb" + json.dumps(dict(d, err=err) if err else d).encode()
 
     def tell(self, state=None):
         if state and state != self.state:
             print("online  " + {"off": "desligado", "wait": "a ligar a " + self.host, "on": "ligado a " + self.host, "key": "o servidor nao aceita a password",
-                                "many": "demasiadas passwords erradas, volta a tentar dentro de 15 minutos", "none": "o servidor nao responde"}[state])
+                                "many": "demasiadas passwords erradas, volta a tentar dentro de 15 minutos", "other": "outra ponte com a mesma password ficou com o lugar", "none": "o servidor nao responde"}[state])
         self.state = state or self.state
         for send in list(self.hub.locals):
             send(self.status())
@@ -911,6 +1146,7 @@ class Tunnel:
         self.start()
 
     def start(self):
+        self.polite = False
         if self.task:
             self.task.cancel()
         self.empty()
@@ -932,8 +1168,9 @@ class Tunnel:
                     break
             self.empty()
             wait = 1 if time.time() - t > 30 else min(30, wait * 2)
-            self.tell(st if st in ("key", "many", "none") else "wait")
-            await asyncio.sleep(60 if st in ("key", "many") else wait)
+            self.tell(st if st in ("key", "many", "none", "other") else "wait")
+            self.polite = st == "other"  # the newest bridge keeps the place. This one only comes back when there is none
+            await asyncio.sleep({"key": 300, "many": 300, "other": 30}.get(st, wait))
 
     async def connect(self, key):
         here, (name, _, port) = self.here(self.host), self.host.partition(":")
@@ -947,10 +1184,10 @@ class Tunnel:
         try:
             nonce = base64.b64encode(os.urandom(16)).decode()
             w.write(("GET /car HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\n"
-                     "User-Agent: c-dsp\r\nAuthorization: Bearer %s\r\n\r\n" % (self.host, nonce, key)).encode())
+                     "User-Agent: c-dsp\r\nAuthorization: Bearer %s\r\n%s\r\n" % (self.host, nonce, key, "X-Polite: 1\r\n" if self.polite else "")).encode())
             code = int((await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)).split(b" ", 2)[1])
             if code != 101:
-                return {403: "key", 429: "many"}.get(code, "none")
+                return {403: "key", 409: "other", 429: "many"}.get(code, "none")
             self.w = w
             if key == self.key and self.next:
                 self.out(1, json.dumps({"key": self.next}).encode())
@@ -979,7 +1216,7 @@ class Tunnel:
                 d = await r.readexactly(n)
                 seen[0], op = time.time(), a & 15
                 if op == 8:
-                    return "lost"
+                    return "other" if d[:2] == b"\x0f\xa0" else "lost"  # 4000
                 if op == 9:
                     self.out(10, d)
                 if op > 2:
@@ -990,7 +1227,7 @@ class Tunnel:
                 if kind == 1 and buf != b"pong":
                     self.told(json.loads(buf.decode()))
                 elif kind == 2 and len(buf) > 2 and int.from_bytes(buf[:2], "big") in self.pages:
-                    self.pages[int.from_bytes(buf[:2], "big")][1].put_nowait(buf[2:])
+                    self.pages[int.from_bytes(buf[:2], "big")].put(buf[2:])
         finally:
             self.w = None
             if ping:
@@ -1016,51 +1253,15 @@ class Tunnel:
                 self.come(n)
             self.tell()
 
-    # Each page has a queue and a task, so that a slow answer to one does not hold the others
     def come(self, n):
-        q, send = asyncio.Queue(), lambda x: self.out(2, struct.pack(">H", n) + x)
-        self.pages[n] = (asyncio.ensure_future(self.page(q, send)), q, send)
-
-    async def open(self):
-        await self.hub.need()
-        self.hub.left()  # in case the page went away meanwhile: closes the USB if nobody is there in a while
-
-    async def page(self, q, send):
-        while True:
-            try:
-                await asyncio.shield(self.open())
-                break
-            except OSError as x:
-                print("usb     " + str(x))
-                send(b'\xfb{"dsp":false}')
-                await asyncio.sleep(5)
-        while not q.empty():  # asked before the DSP was there: too old to be of use
-            q.get_nowait()
-        send(b"\xfb" + json.dumps({"dsp": True, "ro": self.hub.ro()}).encode())
-        self.hub.come(send)
-        while True:
-            await self.hub.message("online", await q.get(), send)
+        self.pages[n] = Page(self.hub, "online", lambda x: self.out(2, struct.pack(">H", n) + x))
 
     def gone(self, n):
-        t, _, send = self.pages.pop(n)
-        t.cancel()
-        self.hub.clients.discard(send)
-        self.hub.apps.discard(send)
-        self.hub.left()
+        self.pages.pop(n).gone()
 
     def empty(self):
         for n in list(self.pages):
             self.gone(n)
-
-    def again(self):
-        """The DSP went away: every page waits for it again."""
-        for n in list(self.pages):
-            t, _, send = self.pages.pop(n)
-            t.cancel()
-            self.hub.clients.discard(send)
-            self.hub.apps.discard(send)
-            send(b'\xfb{"dsp":false}')
-            self.come(n)
 
 
 # ---------- Compare what the plugin and the app sent ----------
@@ -1129,7 +1330,7 @@ async def main(o):
         os.remove(STATE)
     projects = Projects(o.dirac)
     dsp = Real(o.helper) if real else Fake(projects)
-    dsp.no08 = o.no08
+    dsp.no08, dsp.lag = o.no08, o.lag / 1000
     hub = Hub(dsp, o.write, o.cap)
     hub.echo = not o.no_echo
     try:
@@ -1163,9 +1364,12 @@ async def main(o):
         web.close()
         if hub.tunnel.task:
             hub.tunnel.task.cancel()
-        hub.tunnel.empty()
-        if hub.is_open:
-            await hub.save_pending()
+        for p in list(hub.pages):
+            p.out()
+        if hub.gate:
+            async with hub.gate:  # if it was closing already, let it finish
+                if hub.is_open:
+                    await hub.shut()
         dsp.stop()
 
 
@@ -1183,6 +1387,7 @@ if __name__ == "__main__":
     ap.add_argument("--helper", help="real: caminho do auxiliar MiniDsp")
     ap.add_argument("--tcp", type=int, default=PORT, help=argparse.SUPPRESS)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--lag", type=float, default=0, help="fake: milissegundos que o DSP demora a responder a cada trama")
     ap.add_argument("--no08", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-echo", action="store_true", help=argparse.SUPPRESS)
     o = ap.parse_args()

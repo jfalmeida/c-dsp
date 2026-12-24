@@ -15,6 +15,8 @@ const XT = {
   BW_8: 'BW 48',
   BS: 'Bessel 12',
 };
+// The slopes that fit an input filter, which has room for two biquads (an output has room for four)
+const XI = Object.fromEntries(['LR_2', 'LR_4', 'BW_1', 'BW_2', 'BW_3', 'BW_4', 'BS'].map(k => [k, XT[k]]));
 // ISO 1/3-octave centres, used by the frequency - and + buttons
 const F3 = [
   10, 12.5, 16, 20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300,
@@ -77,7 +79,7 @@ function bwq(n) {
   return r;
 }
 function xo({ t, f, raw }, hp, slots) {
-  if (raw) return raw.slice(0, Math.max(slots, raw.length));
+  if (raw) return raw.slice(0, slots || raw.length);
   let r;
   if (t === 'BS') r = [o2(f, 0, hp)];
   else {
@@ -87,7 +89,7 @@ function xo({ t, f, raw }, hp, slots) {
     else r = [...(N % 2 ? [o1(f, hp)] : []), ...bwq(N).map(q => o2(f, q, hp))];
   }
   while (r.length < slots) r.push([1, 0, 0, -0, -0]);
-  return r;
+  return slots ? r.slice(0, slots) : r;
 }
 function H(c, f) {
   const w = (2 * Math.PI * f) / FS,
@@ -276,6 +278,13 @@ function role(n) {
 function fromXML(t) {
   const ver = /<dspversion>(\d+)</.exec(t)?.[1];
   if (!/<setting/.test(t) || !/BM_Mixer_1_1/.test(t)) throw Error('This file is not a C-DSP 8x12 DL configuration.');
+  // The exact numbers are in <hex>, as 32-bit floats; <dec> is the same, rounded
+  const nums = (dec, hex) => {
+    const n = dec.split(',').map(parseFloat).filter(x => !isNaN(x)),
+      h = (hex || '').split(',').map(x => x.trim()).filter(x => /^[0-9a-f]{8}$/i.test(x)),
+      d = new DataView(new ArrayBuffer(4));
+    return h.length !== n.length ? n : h.map(x => (d.setUint32(0, parseInt(x, 16)), d.getFloat32(0)));
+  };
   const V = {},
     F = {},
     N = {};
@@ -288,7 +297,7 @@ function fromXML(t) {
   }
   for (const m of t.matchAll(/<item name="(\w+)" addr="(\d+)">\s*<dec>([^<]*)<\/dec>\s*<hex>([^<]*)</g)) V[m[1]] = [+m[3] || 0, m[4]];
   for (const m of t.matchAll(
-    /<filter name="(\w+)"[^>]*>\s*<freq>([^<]*)<\/freq>\s*<q>([^<]*)<\/q>\s*<boost>([^<]*)<\/boost>\s*<type>([^<]*)<\/type>\s*<bypass>(\d)<\/bypass>\s*<dec>([^<]*)/g,
+    /<filter name="(\w+)"[^>]*>\s*<freq>([^<]*)<\/freq>\s*<q>([^<]*)<\/q>\s*<boost>([^<]*)<\/boost>\s*<type>([^<]*)<\/type>\s*<bypass>(\d)<\/bypass>\s*<dec>([^<]*)<\/dec>\s*(?:<hex>([^<]*))?/g,
   ))
     F[m[1]] = {
       f: +m[2] || 1000,
@@ -296,10 +305,7 @@ function fromXML(t) {
       g: +m[4] || 0,
       t: m[5],
       by: m[6] === '1',
-      d: m[7]
-        .split(',')
-        .map(parseFloat)
-        .filter(x => !isNaN(x)),
+      d: nums(m[7], m[8]),
     };
   const v = n => V[n]?.[0] ?? 0,
     x = n => {
@@ -308,16 +314,9 @@ function fromXML(t) {
       const k = /^BS/.test(f.t) ? 'BS' : f.t.replace(/[LH]PF/, '');
       if (!XT[k]) throw Error('Unsupported filter: ' + f.t);
       const o = fx(f.f, k, f.by);
-      return raws(o, f.d, xo(o, /HPF/.test(f.t), f.d.length / 5));
+      return f.d.length ? unxo(five(f.d), /HPF/.test(f.t), o) : o;
     };
-  const raws = (o, d, calc) => {
-    const w = calc.flat();
-    if (d.length === w.length && d.some((x, i) => Math.abs(x - w[i]) > 1e-3)) {
-      o.raw = [];
-      for (let i = 0; i < d.length; i += 5) o.raw.push(d.slice(i, i + 5));
-    }
-    return o;
-  };
+  const five = d => Array.from({ length: Math.floor(d.length / 5) }, (_, i) => d.slice(5 * i, 5 * i + 5));
   const c = blank();
   c.ins.forEach((s, i) => {
     s.name = N['Input' + (i + 1)] || s.name;
@@ -360,9 +359,8 @@ function fromXML(t) {
       const f = F[`PEQ_${n}_${10 - j}`];
       if (!f || !PT[f.t]) throw Error('Unsupported filter on output ' + n);
       const { d, ...p } = f;
-      raws(p, d, [peq(p)]);
-      if (p.raw) p.raw = p.raw[0];
-      return p;
+      // What the DSP plays are the coefficients. If they are not what the label says, the settings are worked out from them
+      return d.length === 5 ? unpeq(d, p) : p;
     });
     o.lp = x(`BPF_${n}_1`);
     o.hp = x(`BPF_${n}_5`);
@@ -379,12 +377,41 @@ function fromXML(t) {
   c.ver = ver;
   return c;
 }
+// Filters exported from REW as text. r.used: how many went in; r.skip: what the DSP has no equivalent for
 function rew(t) {
   const r = [],
-    n = s => parseFloat(s.replace(',', '.'));
-  for (const m of t.matchAll(/Filter\s+\d+:\s*ON\s+(PK|PEQ|LSC?|HSC?)\b.*?Fc\s+([\d.,]+)\s*(k?)Hz\s+Gain\s+(-?[\d.,]+)\s*dB(?:.*?Q\s+([\d.,]+))?/gi))
-    r.push(pk(n(m[2]) * (m[3] ? 1000 : 1), n(m[4]), m[5] ? n(m[5]) : 0.707, /^P/i.test(m[1]) ? 'PK' : /^L/i.test(m[1]) ? 'SL' : 'SH'));
-  return r.slice(0, 10);
+    skip = [],
+    n = s => {
+      s = s.replace(/[\s\u00a0\u202f']/g, '');
+      if (/,.*\./.test(s)) s = s.replace(/,/g, '');
+      return parseFloat(s.replace(',', '.'));
+    },
+    D = '[+-]?\\d[\\d.,\u00a0\u202f]*';
+  for (const m of t.matchAll(/^.*?Filter\s+(\d+):\s*ON\s+(.+)$/gim)) {
+    const l = m[2],
+      k = /^(PK|PEQ|LSC?|HSC?)\b/i.exec(l)?.[1],
+      F = new RegExp(`Fc\\s+(${D})\\s*(k?)Hz`, 'i').exec(l),
+      G = new RegExp(`Gain\\s+(${D})\\s*dB`, 'i').exec(l),
+      Q = new RegExp(`\\bQ\\s+(${D})`, 'i').exec(l),
+      W = new RegExp(`BW\\s*(?:Oct)?\\s+(${D})`, 'i').exec(l),
+      name = l.trim().split(/\s{2,}|\s+Fc/)[0];
+    if (/^none\b/i.test(l)) continue;
+    // a 6 dB shelf is of first order, and the DSP has only the others
+    if (!k || !F || !G || /^[LH]S\s*6\s*dB/i.test(l)) {
+      skip.push(name);
+      continue;
+    }
+    let f = n(F[1]) * (F[2] ? 1000 : 1);
+    // 3,150 Hz is 3150: a comma or a point before three digits, that would otherwise give a frequency nobody can hear
+    if (f < 10 && !F[2] && /^\d{1,3}[.,]\d{3}$/.test(F[1].trim())) f *= 1000;
+    const w = W && n(W[1]);
+    r.push(pk(f, n(G[1]), Q ? n(Q[1]) : w > 0 ? +(2 ** (w / 2) / (2 ** w - 1)).toFixed(3) : 0.707, /^P/i.test(k) ? 'PK' : /^L/i.test(k) ? 'SL' : 'SH'));
+  }
+  const o = r.filter(p => p.g).slice(0, 10);
+  if (r.filter(p => p.g).length > 10) skip.push(`${r.filter(p => p.g).length - 10} more than the 10 bands`);
+  o.skip = skip;
+  o.used = o.length;
+  return o;
 }
 // Response of one output, and of the whole path from the inputs
 const db = p => 10 * Math.log10(p + 1e-12);
@@ -424,7 +451,8 @@ function path(c, n) {
   return f => db(Math.max(...S.map(([g, b]) => g * mag(b, f))) * mag(B, f)) + o.gain;
 }
 // Complex response of the electrical path of one output: filters, gain and polarity, without delay
-function cplx(c, n) {
+// both: the sum of the two sides. The bass sum gets left and right, which play the same bass, so they add up
+function cplx(c, n, both) {
   const o = c.outs[n];
   if (!o.on) return null;
   let m = null;
@@ -441,7 +469,12 @@ function cplx(c, n) {
         if (j < 8) {
           const s = c.ins[j];
           S(g, v, s.hp.by ? [] : xo(s.hp, true, 0));
-        } else c.ins.forEach(s => s.on && S(g + s.gain, v, s.lp.by ? [] : xo(s.lp, false, 0)));
+        } else
+          c.ins.forEach((s, k) => {
+            const t = c.ins[k ^ 1],
+              p = both && t.on && s.on ? 20 * Math.log10(1 + 10 ** (Math.min(0, t.gain - s.gain) / 20)) : 0;
+            s.on && S(g + s.gain + p, v, s.lp.by ? [] : xo(s.lp, false, 0));
+          });
       }),
   );
   if (!m) return null;
@@ -576,8 +609,8 @@ function nova() {
     if (o.on) o.gain = o.role === 'tw' ? -15 : -10;
     if (o.role === 'rear') o.on = false;
   });
-  for (const i of [0, 1]) c.outs[i].hp = fx(3150, 'LR_4', false);
-  for (const i of [2, 3]) c.outs[i].lp = fx(3150, 'LR_4', false);
+  for (const i of [0, 1]) c.outs[i].hp = fx(5000, 'LR_4', false);
+  for (const i of [2, 3]) c.outs[i].lp = fx(5000, 'LR_4', false);
   return c;
 }
 // Paste or show biquads the way miniDSP and REW write them
@@ -593,6 +626,8 @@ function parseBq(t) {
   }
   return r;
 }
+// a1 and a2 as in books: there the second is positive for any filter that is not extremely wide, and here it is negative
+const book = ([, , , a1, a2]) => (Math.abs(a2) > 1e-6 ? a2 > 0 : a1 < 0 || !a1);
 const stable = ([, , , a1, a2]) => Math.abs(a2) < 1 && Math.abs(a1) < 1 - a2;
 const showBq = B => B.map((c, i) => `biquad${i + 1},\n` + ['b0', 'b1', 'b2', 'a1', 'a2'].map((k, j) => `${k}=${c[j] + 0}`).join(',\n')).join(',\n');
 const subByte = d => Math.round((12 - d) * 2);

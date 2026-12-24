@@ -92,7 +92,7 @@ nav,
 }
 .rs {
   width: auto !important;
-  height: 36px !important;
+  height: 44px !important;
   padding: 0 8px !important;
   font-size: 15px !important;
   color: var(--dim);
@@ -455,7 +455,7 @@ header {
 [data-tab="listen"] .ic {
   display: none;
 }
-[data-tab="setup"] .ic {
+[data-tab="x"] .ic {
   display: none;
 }
 nav {
@@ -657,6 +657,16 @@ input[type="range"] {
 .fad.s input {
   --h: 56px;
 }
+/* the bar is moved by actions.js, so that a swipe to scroll does not change it */
+.trk {
+  display: block;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.trk input {
+  display: block;
+  pointer-events: none;
+}
 input[type="range"]::-webkit-slider-runnable-track {
   height: var(--h);
   background: linear-gradient(var(--ink), var(--ink)) 0 / var(--p, 50%) 100% no-repeat var(--field);
@@ -817,9 +827,15 @@ svg.ch text {
   font-size: 14px;
   fill: var(--dim);
 }
-#ec [data-n],
-#ec [data-x] {
+#ec [data-n] {
   touch-action: none;
+}
+#ec [data-x] {
+  touch-action: pan-y;
+}
+.xh.no {
+  cursor: pointer;
+  opacity: 0.55;
 }
 .xh {
   cursor: ew-resize;
@@ -1136,7 +1152,8 @@ svg.ch text {
 #toast {
   position: fixed;
   left: 50%;
-  top: 76px;
+  bottom: 22px;
+  pointer-events: none;
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--bg);
@@ -1458,7 +1475,7 @@ dialog p {
     display: none;
   }
   .tbl .cell .num {
-    grid-template-columns: 30px minmax(0, 1fr) 30px;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
   }
   .tbl .num input {
     padding-left: 0;
@@ -1569,10 +1586,75 @@ dialog p {
     justify-self: start;
   }
 }
+/* one subwoofer has no left or right */
+.cell.mid1 {
+  grid-column: 2 / 4;
+}
+/* a phone lying down */
+@media (max-height: 520px) and (min-width: 761px) {
+  nav {
+    overflow-y: auto;
+  }
+  nav button {
+    min-height: 58px;
+    font-size: 13px;
+    gap: 1px;
+  }
+  nav svg {
+    width: 24px;
+  }
+}
+@media (max-width: 760px) {
+  #toast {
+    bottom: 86px;
+  }
+}
+/* a tweeter without protection */
+.wrn {
+  border-left: 4px solid var(--red);
+  padding: 2px 0 2px 12px;
+  max-width: 80ch;
+  font-size: 16px;
+}
+.wrn .t {
+  display: inline;
+}
+.pn {
+  display: none;
+}
+.tabs button {
+  min-width: 44px;
+}
+#st {
+  flex: none;
+}
+#hv {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .pn {
+    display: block;
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--dim);
+    margin-top: 4px;
+  }
+  /* what is being listened to, and Mute, fit; the rest of the header waits */
+  header:has(#lst:not([hidden])) :is(.ic, .hvol) {
+    display: none;
+  }
+}
+@media (max-height: 520px) and (min-width: 761px) {
+  #tn .stage svg.car {
+    height: 330px !important;
+    max-height: none !important;
+    flex: none;
+  }
+}
 </style></head><body>
 <div id="app"><header><button id="st" data-a="tolink" aria-label="Connection"></button><select id="ps" aria-label="Preset"></select><button id="lst" data-a="clr" aria-label="Stop solo and listening without EQ" hidden></button><i class="fx"></i>
 <button class="ic" data-a="undo" id="bu" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10"/></svg></button><button class="ic" data-a="redo" id="br" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H9a5 5 0 0 0 0 10"/></svg></button>
-<div class="hvol"><button data-a="vol" data-d="-1" aria-label="Volume down">−</button><span id="hv"></span><button data-a="vol" data-d="1" aria-label="Volume up">+</button></div><button class="b red" data-a="mute" id="hm" aria-pressed="false">Mute</button></header>
+<div class="hvol"><button data-a="vol" data-d="-1" aria-label="Volume down">−</button><span id="hv" data-a="go" data-k="tab" data-v="listen" role="button" tabindex="0"></span><button data-a="vol" data-d="1" aria-label="Volume up">+</button></div><button class="b red" data-a="mute" id="hm" aria-pressed="false">Mute</button></header>
 <nav id="nav" aria-label="Screens"></nav><main id="view"></main></div>
 <div id="toast" role="status"></div><div id="tip" role="tooltip" hidden></div><dialog id="dlg"><h2 id="dt"></h2><p id="dp"></p><div class="row"><button class="b danger" id="dy"></button><button class="b" id="dn">Cancel</button></div></dialog>
 <script>
@@ -1593,6 +1675,8 @@ const XT = {
   BW_8: 'BW 48',
   BS: 'Bessel 12',
 };
+// The slopes that fit an input filter, which has room for two biquads (an output has room for four)
+const XI = Object.fromEntries(['LR_2', 'LR_4', 'BW_1', 'BW_2', 'BW_3', 'BW_4', 'BS'].map(k => [k, XT[k]]));
 // ISO 1/3-octave centres, used by the frequency - and + buttons
 const F3 = [
   10, 12.5, 16, 20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300,
@@ -1655,7 +1739,7 @@ function bwq(n) {
   return r;
 }
 function xo({ t, f, raw }, hp, slots) {
-  if (raw) return raw.slice(0, Math.max(slots, raw.length));
+  if (raw) return raw.slice(0, slots || raw.length);
   let r;
   if (t === 'BS') r = [o2(f, 0, hp)];
   else {
@@ -1665,7 +1749,7 @@ function xo({ t, f, raw }, hp, slots) {
     else r = [...(N % 2 ? [o1(f, hp)] : []), ...bwq(N).map(q => o2(f, q, hp))];
   }
   while (r.length < slots) r.push([1, 0, 0, -0, -0]);
-  return r;
+  return slots ? r.slice(0, slots) : r;
 }
 function H(c, f) {
   const w = (2 * Math.PI * f) / FS,
@@ -1854,6 +1938,13 @@ function role(n) {
 function fromXML(t) {
   const ver = /<dspversion>(\d+)</.exec(t)?.[1];
   if (!/<setting/.test(t) || !/BM_Mixer_1_1/.test(t)) throw Error('This file is not a C-DSP 8x12 DL configuration.');
+  // The exact numbers are in <hex>, as 32-bit floats; <dec> is the same, rounded
+  const nums = (dec, hex) => {
+    const n = dec.split(',').map(parseFloat).filter(x => !isNaN(x)),
+      h = (hex || '').split(',').map(x => x.trim()).filter(x => /^[0-9a-f]{8}$/i.test(x)),
+      d = new DataView(new ArrayBuffer(4));
+    return h.length !== n.length ? n : h.map(x => (d.setUint32(0, parseInt(x, 16)), d.getFloat32(0)));
+  };
   const V = {},
     F = {},
     N = {};
@@ -1866,7 +1957,7 @@ function fromXML(t) {
   }
   for (const m of t.matchAll(/<item name="(\w+)" addr="(\d+)">\s*<dec>([^<]*)<\/dec>\s*<hex>([^<]*)</g)) V[m[1]] = [+m[3] || 0, m[4]];
   for (const m of t.matchAll(
-    /<filter name="(\w+)"[^>]*>\s*<freq>([^<]*)<\/freq>\s*<q>([^<]*)<\/q>\s*<boost>([^<]*)<\/boost>\s*<type>([^<]*)<\/type>\s*<bypass>(\d)<\/bypass>\s*<dec>([^<]*)/g,
+    /<filter name="(\w+)"[^>]*>\s*<freq>([^<]*)<\/freq>\s*<q>([^<]*)<\/q>\s*<boost>([^<]*)<\/boost>\s*<type>([^<]*)<\/type>\s*<bypass>(\d)<\/bypass>\s*<dec>([^<]*)<\/dec>\s*(?:<hex>([^<]*))?/g,
   ))
     F[m[1]] = {
       f: +m[2] || 1000,
@@ -1874,10 +1965,7 @@ function fromXML(t) {
       g: +m[4] || 0,
       t: m[5],
       by: m[6] === '1',
-      d: m[7]
-        .split(',')
-        .map(parseFloat)
-        .filter(x => !isNaN(x)),
+      d: nums(m[7], m[8]),
     };
   const v = n => V[n]?.[0] ?? 0,
     x = n => {
@@ -1886,16 +1974,9 @@ function fromXML(t) {
       const k = /^BS/.test(f.t) ? 'BS' : f.t.replace(/[LH]PF/, '');
       if (!XT[k]) throw Error('Unsupported filter: ' + f.t);
       const o = fx(f.f, k, f.by);
-      return raws(o, f.d, xo(o, /HPF/.test(f.t), f.d.length / 5));
+      return f.d.length ? unxo(five(f.d), /HPF/.test(f.t), o) : o;
     };
-  const raws = (o, d, calc) => {
-    const w = calc.flat();
-    if (d.length === w.length && d.some((x, i) => Math.abs(x - w[i]) > 1e-3)) {
-      o.raw = [];
-      for (let i = 0; i < d.length; i += 5) o.raw.push(d.slice(i, i + 5));
-    }
-    return o;
-  };
+  const five = d => Array.from({ length: Math.floor(d.length / 5) }, (_, i) => d.slice(5 * i, 5 * i + 5));
   const c = blank();
   c.ins.forEach((s, i) => {
     s.name = N['Input' + (i + 1)] || s.name;
@@ -1938,9 +2019,8 @@ function fromXML(t) {
       const f = F[`PEQ_${n}_${10 - j}`];
       if (!f || !PT[f.t]) throw Error('Unsupported filter on output ' + n);
       const { d, ...p } = f;
-      raws(p, d, [peq(p)]);
-      if (p.raw) p.raw = p.raw[0];
-      return p;
+      // What the DSP plays are the coefficients. If they are not what the label says, the settings are worked out from them
+      return d.length === 5 ? unpeq(d, p) : p;
     });
     o.lp = x(`BPF_${n}_1`);
     o.hp = x(`BPF_${n}_5`);
@@ -1957,12 +2037,41 @@ function fromXML(t) {
   c.ver = ver;
   return c;
 }
+// Filters exported from REW as text. r.used: how many went in; r.skip: what the DSP has no equivalent for
 function rew(t) {
   const r = [],
-    n = s => parseFloat(s.replace(',', '.'));
-  for (const m of t.matchAll(/Filter\s+\d+:\s*ON\s+(PK|PEQ|LSC?|HSC?)\b.*?Fc\s+([\d.,]+)\s*(k?)Hz\s+Gain\s+(-?[\d.,]+)\s*dB(?:.*?Q\s+([\d.,]+))?/gi))
-    r.push(pk(n(m[2]) * (m[3] ? 1000 : 1), n(m[4]), m[5] ? n(m[5]) : 0.707, /^P/i.test(m[1]) ? 'PK' : /^L/i.test(m[1]) ? 'SL' : 'SH'));
-  return r.slice(0, 10);
+    skip = [],
+    n = s => {
+      s = s.replace(/[\s\u00a0\u202f']/g, '');
+      if (/,.*\./.test(s)) s = s.replace(/,/g, '');
+      return parseFloat(s.replace(',', '.'));
+    },
+    D = '[+-]?\\d[\\d.,\u00a0\u202f]*';
+  for (const m of t.matchAll(/^.*?Filter\s+(\d+):\s*ON\s+(.+)$/gim)) {
+    const l = m[2],
+      k = /^(PK|PEQ|LSC?|HSC?)\b/i.exec(l)?.[1],
+      F = new RegExp(`Fc\\s+(${D})\\s*(k?)Hz`, 'i').exec(l),
+      G = new RegExp(`Gain\\s+(${D})\\s*dB`, 'i').exec(l),
+      Q = new RegExp(`\\bQ\\s+(${D})`, 'i').exec(l),
+      W = new RegExp(`BW\\s*(?:Oct)?\\s+(${D})`, 'i').exec(l),
+      name = l.trim().split(/\s{2,}|\s+Fc/)[0];
+    if (/^none\b/i.test(l)) continue;
+    // a 6 dB shelf is of first order, and the DSP has only the others
+    if (!k || !F || !G || /^[LH]S\s*6\s*dB/i.test(l)) {
+      skip.push(name);
+      continue;
+    }
+    let f = n(F[1]) * (F[2] ? 1000 : 1);
+    // 3,150 Hz is 3150: a comma or a point before three digits, that would otherwise give a frequency nobody can hear
+    if (f < 10 && !F[2] && /^\d{1,3}[.,]\d{3}$/.test(F[1].trim())) f *= 1000;
+    const w = W && n(W[1]);
+    r.push(pk(f, n(G[1]), Q ? n(Q[1]) : w > 0 ? +(2 ** (w / 2) / (2 ** w - 1)).toFixed(3) : 0.707, /^P/i.test(k) ? 'PK' : /^L/i.test(k) ? 'SL' : 'SH'));
+  }
+  const o = r.filter(p => p.g).slice(0, 10);
+  if (r.filter(p => p.g).length > 10) skip.push(`${r.filter(p => p.g).length - 10} more than the 10 bands`);
+  o.skip = skip;
+  o.used = o.length;
+  return o;
 }
 // Response of one output, and of the whole path from the inputs
 const db = p => 10 * Math.log10(p + 1e-12);
@@ -2002,7 +2111,8 @@ function path(c, n) {
   return f => db(Math.max(...S.map(([g, b]) => g * mag(b, f))) * mag(B, f)) + o.gain;
 }
 // Complex response of the electrical path of one output: filters, gain and polarity, without delay
-function cplx(c, n) {
+// both: the sum of the two sides. The bass sum gets left and right, which play the same bass, so they add up
+function cplx(c, n, both) {
   const o = c.outs[n];
   if (!o.on) return null;
   let m = null;
@@ -2019,7 +2129,12 @@ function cplx(c, n) {
         if (j < 8) {
           const s = c.ins[j];
           S(g, v, s.hp.by ? [] : xo(s.hp, true, 0));
-        } else c.ins.forEach(s => s.on && S(g + s.gain, v, s.lp.by ? [] : xo(s.lp, false, 0)));
+        } else
+          c.ins.forEach((s, k) => {
+            const t = c.ins[k ^ 1],
+              p = both && t.on && s.on ? 20 * Math.log10(1 + 10 ** (Math.min(0, t.gain - s.gain) / 20)) : 0;
+            s.on && S(g + s.gain + p, v, s.lp.by ? [] : xo(s.lp, false, 0));
+          });
       }),
   );
   if (!m) return null;
@@ -2154,8 +2269,8 @@ function nova() {
     if (o.on) o.gain = o.role === 'tw' ? -15 : -10;
     if (o.role === 'rear') o.on = false;
   });
-  for (const i of [0, 1]) c.outs[i].hp = fx(3150, 'LR_4', false);
-  for (const i of [2, 3]) c.outs[i].lp = fx(3150, 'LR_4', false);
+  for (const i of [0, 1]) c.outs[i].hp = fx(5000, 'LR_4', false);
+  for (const i of [2, 3]) c.outs[i].lp = fx(5000, 'LR_4', false);
   return c;
 }
 // Paste or show biquads the way miniDSP and REW write them
@@ -2171,6 +2286,8 @@ function parseBq(t) {
   }
   return r;
 }
+// a1 and a2 as in books: there the second is positive for any filter that is not extremely wide, and here it is negative
+const book = ([, , , a1, a2]) => (Math.abs(a2) > 1e-6 ? a2 > 0 : a1 < 0 || !a1);
 const stable = ([, , , a1, a2]) => Math.abs(a2) < 1 && Math.abs(a1) < 1 - a2;
 const showBq = B => B.map((c, i) => `biquad${i + 1},\n` + ['b0', 'b1', 'b2', 'a1', 'a2'].map((k, j) => `${k}=${c[j] + 0}`).join(',\n')).join(',\n');
 const subByte = d => Math.round((12 - d) * 2);
@@ -2571,7 +2688,7 @@ const fresh = () => ({
   src: 0,
   dirac: true,
   cap: -10,
-  guard: 2000,
+  guard: 5000,
   tab: 'listen',
   ch: -1,
   sect: 'xo',
@@ -2596,6 +2713,7 @@ const fresh = () => ({
   mon: true,
   ts: [0, 0, 0, 0],
   sg: [0, 0, 0, 0],
+  own: [0, 0, 0, 0], // presets that were read from the DSP or changed in this browser
   hold: 10,
   host: '',
   hw: { ...HW },
@@ -2658,7 +2776,7 @@ const ask = (t, p, y, fn) => {
   $('#dp').textContent = p;
   $('#dy').textContent = y;
   ask2 = fn;
-  $('#dlg').showModal();
+  if (!$('#dlg').open) $('#dlg').showModal();
 };
 $('#dy').onclick = () => {
   const f = ask2;
@@ -2668,7 +2786,8 @@ $('#dy').onclick = () => {
 };
 $('#dn').onclick = () => $('#dlg').close();
 $('#dlg').onclose = () => {
-  if (ask2) {
+  // the event comes a moment later: by then another question may be open
+  if (ask2 && !$('#dlg').open) {
     ask2 = null;
     render();
   }
@@ -2687,7 +2806,7 @@ let up = false, // the bridge is there, and the DSP with it
 const live = () => up && ws?.readyState === 1;
 // Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
 const has = f => fly.some(x => x.b.some(f)) || q.some(f);
-const isW = u => ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
+const isW = u => !u.raw && ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
 function tx(u, quiet) {
   if (!quiet) {
     log.unshift((live() ? '→ ' : '· ') + bytes(u));
@@ -2696,43 +2815,65 @@ function tx(u, quiet) {
     if (l) l.textContent = log.join('\n');
   }
   if (!live()) return void u.cb?.(null);
+  if (bound(u)) u.p = S.p;
   // A newer value of the same thing takes the place of one that has not left yet
   const n = u[1] === 0x42 ? 2 : u[1] === 0x13 || u[1] === 0x30 ? 5 : 0;
-  if (n) q = q.filter(x => x[0] !== u[0] || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
+  if (n) q = q.filter(x => x[0] !== u[0] || x.p !== u.p || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
   q.push(u);
   pump();
 }
+// Writes that belong to one preset. The bridge makes them only if the DSP is still on that one: the knob may have changed it a moment ago
+const bound = u => u[1] === 0x13 || u[1] === 0x30 || u[1] === 0x19 || (u[1] === 4 && u[3] >= 0xc8 && u[3] <= 0xd7);
 function pump() {
-  while (live() && q.length && fly.length < 2) {
+  while (live() && q.length && (q[0].raw || fly.filter(x => !x.poll).length < 2)) {
+    if (q[0].raw) {
+      ws.send(q.shift());
+      continue;
+    }
     let n = 0,
-      w = 0;
-    while (n < q.length && n < 200 && (w += isW(q[n])) <= 40) n++;
+      w = 0,
+      p;
+    while (n < q.length && n < 200 && (w += isW(q[n])) <= 40) {
+      const u = q[n];
+      if (u.raw) break;
+      if (u.p !== undefined) {
+        if (p !== undefined && p !== u.p) break;
+        p = u.p;
+      }
+      n++;
+      if (u[1] === 0x25) break; // what comes after is for the new preset
+    }
     ship(q.splice(0, n));
   }
 }
-function ship(b) {
+function ship(b, poll) {
   seq = (seq + 1) & 65535;
   const n = seq,
-    m = new Uint8Array(3 + b.reduce((a, u) => a + u.length, 0));
-  m.set([252, n >> 8, n & 255]);
-  let i = 3;
+    m = new Uint8Array(4 + b.reduce((a, u) => a + u.length, 0));
+  m.set([252, n >> 8, n & 255, b.find(u => u.p !== undefined)?.p ?? 255]);
+  let i = 4;
   for (const u of b) {
     m.set(u, i);
     i += u.length;
   }
-  fly.push({ n, b, t: Date.now() });
+  fly.push({ n, b, poll, t: Date.now() });
   ws.send(m);
 }
 function parcel(u) {
   const n = (u[1] << 8) | u[2],
     x = fly[0];
   if (!x || x.n !== n) return;
-  let i = 3;
+  let i = 3,
+    other = false; // the DSP is on another preset, and these writes were not made
   while (x.b.length) {
     const f = x.b.shift(),
       l = u[i] || 0,
       a = l ? u.slice(i + 1, i + 1 + l) : null;
     i += 1 + l;
+    if (l === 1 && a[0] === 254) {
+      other = true;
+      continue;
+    }
     f.cb?.(a);
     if (a) rx(a);
     else if (f[1] === 8 && pl) repull(4);
@@ -2745,6 +2886,7 @@ function parcel(u) {
     missed = false;
     if (dev && okDsp()) pull();
   }
+  if (other && live()) ship([rd(0xffd8, 4)]);
   pump();
 }
 function rx(u) {
@@ -2767,7 +2909,8 @@ function rx(u) {
   if (u[1] === 5) {
     if (a === 0xffd8 && u[0] >= 8) {
       const p = u[4] & 3;
-      if (p !== S.p && Date.now() - pT > 700 && !has(x => x[1] === 0x25)) {
+      if (p !== S.p && !has(x => x[1] === 0x25)) {
+        leave();
         S.p = p;
         U = [];
         R = [];
@@ -2782,7 +2925,13 @@ function rx(u) {
         S.src = u[5];
         r = 1;
       }
-      if (cur === S.vol && !has(x => x[1] === 0x42)) cur = S.vol = -u[6] / 2;
+      if (!volF) {
+        cur = -u[6] / 2;
+        if (volT === null || volT === cur) {
+          S.vol = cur;
+          volT = null;
+        }
+      }
       if (!has(x => x[1] === 0x17)) S.mute = !!u[7];
       head();
     }
@@ -2850,11 +2999,15 @@ let bye = false,
 function connect() {
   clearTimeout(rt);
   rt = 0;
-  if (ON)
-    return fetch('me', { cache: 'no-store' }).then(
+  if (ON) {
+    // a request can hang for minutes when the network changes under it
+    const a = new AbortController(),
+      t = setTimeout(() => a.abort(), 8000);
+    return fetch('me', { cache: 'no-store', signal: a.signal }).finally(() => clearTimeout(t)).then(
       r => (r.ok ? open_('wss://' + location.host + '/ws') : r.status === 401 ? location.replace('signin') : again()),
       again,
     );
+  }
   open_(`ws://${S.host}/ws`);
 }
 function again() {
@@ -2863,8 +3016,46 @@ function again() {
   if (ON) wait = Math.min(10000, wait * 1.5);
   head();
 }
+// What happens when the link ends, whether the browser says so or this page gives it up: on a dead network the browser takes a minute to notice
+function closed(w, code) {
+  if (w !== ws) return;
+  clearInterval(beat);
+  clearTimeout(opening);
+  ws = null;
+  away = '';
+  const was = up || rt || lost;
+  try {
+    w.close();
+  } catch {}
+  if (up) ended();
+  if (bye) lost = bye = false;
+  else if (ON && code === 4001) return location.replace('signin');
+  else if (was && !asleep) again();
+  render();
+}
+let opening = 0,
+  asleep = false;
+// A page that nobody sees lets go of the DSP after a while, so that the USB can be closed, and comes back when it is looked at
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(nap);
+  if (document.hidden)
+    nap = setTimeout(() => {
+      if (!ws) return;
+      asleep = true;
+      closed(ws);
+    }, 30000);
+  else if (asleep) {
+    asleep = false;
+    connect();
+  }
+});
+let nap = 0;
 function open_(url) {
-  ws?.close();
+  if (ws) {
+    const o = ws;
+    ws = null;
+    o.close();
+  }
   let w;
   try {
     w = ws = new WebSocket(location.protocol === 'http:' ? url.replace('wss:', 'ws:') : url);
@@ -2872,12 +3063,15 @@ function open_(url) {
   } catch {
     return toast('Could not open the link. This preview blocks it; it works on the page served by the ESP32.');
   }
+  clearTimeout(opening);
+  opening = setTimeout(() => closed(w), 10000);
   w.onopen = () => {
+    clearTimeout(opening);
     lastIn = Date.now();
-    if (!ON) return begin();
+    if (!ON) return head();
     // The server drops who stays quiet, and this page drops a server that does not answer
     clearInterval(beat);
-    beat = setInterval(() => (Date.now() - lastIn > 15000 ? w.close() : w.readyState === 1 && w.send('ping')), 5000);
+    beat = setInterval(() => (Date.now() - lastIn > 15000 ? closed(w) : w.readyState === 1 && w.send('ping')), 5000);
   };
   w.onmessage = e => {
     if (w !== ws) return;
@@ -2900,23 +3094,14 @@ function open_(url) {
     else if (u[0] === 252) parcel(u);
     else if (u[0] === 254) echo(u.subarray(1));
     else if (u[0] === 253) noted(u.subarray(1));
+    else if (u[0] === 248) volume(u);
     else rx(u);
   };
-  w.onclose = e => {
-    if (w !== ws) return;
-    clearInterval(beat);
-    ws = null;
-    away = '';
-    const was = up || rt || lost;
-    if (up) ended();
-    if (bye) lost = bye = false;
-    else if (ON && e.code === 4001) return location.replace('signin');
-    else if (was) again();
-    render();
-  };
+  w.onclose = e => closed(w, e.code);
   w.onerror = () => lost || toast('No answer from the ESP32 at ' + S.host);
 }
-// The DSP is there: forget what was known of it and ask
+const hello = () => [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)];
+// The DSP is there (the bridge says so, FB): forget what was known of it and ask
 function begin() {
   up = true;
   lost = false;
@@ -2937,8 +3122,14 @@ function begin() {
   q = [];
   fly = [];
   missed = false;
-  cur = S.vol;
-  for (const f of [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)]) q.push(f);
+  hush = false;
+  after = null;
+  volF = 0;
+  volT = null;
+  lsM = [];
+  again_ = false;
+  S.lis = null; // a solo is there only if the bridge says so
+  q.push(...hello());
   pump();
   dts = [];
   stamped.clear();
@@ -2969,13 +3160,39 @@ function ended() {
   w.forEach(f => f.cb?.(null));
   if ($('#dlg').open) $('#dlg').close(); // a question asked before is not about what will be there after
   dev = frames(C());
+  volF = 0;
+  volT = null;
   S.vol = cur;
   save();
   render();
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  lost ? (ON && away !== 'dsp' ? 'The car is offline.' : 'The DSP is offline.') : live() && ro ? 'This bench only reads. Start it with --write.' : '';
+  lost
+    ? ON && away !== 'dsp'
+      ? 'The car is offline.'
+      : 'The DSP is offline.'
+    : !live()
+      ? ''
+      : ro
+        ? 'This bench only reads. Start it with --write.'
+        : !dev && !gl
+          ? 'Still reading the preset from the DSP.'
+          : '';
+// The preset is about to change under this page: what is open belongs to the old one
+function leave() {
+  if (uns) toast(`The preset was changed outside the app. The last changes to preset ${S.p + 1} were not saved in the DSP.`);
+  if ($('#dlg').open) $('#dlg').close();
+  dr = null;
+  needR = false;
+  clearTimeout(cmT);
+  clearTimeout(sq);
+  clearTimeout(stT);
+  pend = uns = false;
+  after = null;
+  $('#view').dataset.of = -1; // a field being typed in does not count any more (see the change event)
+  document.activeElement?.closest?.('#view') && document.activeElement.blur();
+}
 // Solo and EQ bypass are listening states: they reach the DSP but never the preset or the .xml
 function heard() {
   if (!nq.size) return C();
@@ -3037,7 +3254,9 @@ function toSave() {
   const s = JSON.stringify([f, n]);
   if (s !== svS) {
     svS = s;
-    note('sav', { p: S.p, f, u: n });
+    // in the same line as the writes: it must not arrive before the ones it talks about
+    q.push(Object.assign(Uint8Array.from([253, ...new TextEncoder().encode(JSON.stringify({ k: 'sav', v: { p: S.p, f, u: n } }))]), { raw: true }));
+    pump();
   }
 }
 function pendF(m) {
@@ -3244,7 +3463,7 @@ function pull(n = 0, qt = false, bg = false) {
     if (!bg) gl = false;
     dev = null;
   }
-  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg };
+  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg, e: edits };
   for (let o = 0; o < pl.need; o += 59) tx(fr(8, o ? 129 : 1, Math.min(59, pl.need - o)), true);
   tx(fr(8, 2, 59), true);
   head();
@@ -3291,8 +3510,15 @@ function pulled(u) {
   const by = new Map();
   for (let i = 3; i + 2 < pl.need; i += 3) by.set((pl.b[i + 1] << 8) | pl.b[i + 2], pl.b[i] > 127);
   const w = pl.w,
-    qt = pl.qt;
+    qt = pl.qt,
+    e = pl.e;
   pl = null;
+  if (qt && (e !== edits || pend || has(isW))) {
+    // something was changed here while this was being read: it is already old
+    clearTimeout(rpT);
+    rpT = setTimeout(() => pl || !dev || pull(0, true), 400);
+    return;
+  }
   got(w, by, qt);
 }
 // w and by are what the flash holds for this preset
@@ -3317,25 +3543,36 @@ function got(w, by, qt) {
       mine = true;
     } else diff = sig(c) !== sig(old);
   }
-  if (diff && !qt) {
-    U.push([S.p, JSON.stringify(old)]);
-    if (U.length > 60) U.shift();
-    R = [];
+  // Undo can bring back the copy of this browser, if it ever had one: a new browser starts with example tunings
+  const keepOld = diff && !qt && S.own[S.p];
+  if (keepOld) {
+    undoable(S.p, JSON.stringify(old), JSON.stringify(c));
     last = {};
   }
+  // A new browser has example tunings: the name of the example is not the name of what the DSP has
+  if (diff && !S.own[S.p] && !c.mt) c.name = 'Preset ' + (S.p + 1);
+  S.own[S.p] = 1;
+  // Speakers do not move when the preset changes: one where nobody said what is on each output takes the types and names of another
+  const typed = S.cfg.find(x => x !== old && x.outs.some(o => o.role !== 'none'));
+  if (typed && c.outs.every(o => o.role === 'none'))
+    c.outs.forEach((o, i) => {
+      o.role = typed.outs[i].role;
+      if (/^Output\d+$/.test(o.name)) o.name = typed.outs[i].name;
+    });
   S.cfg[S.p] = c;
   fla = mine ? rb.fl : frames(c);
   if (!qt) {
-    const L = S.lis && S.lis[0] === S.p ? S.lis : null;
+    const L = lisB && S.lis && S.lis[0] === S.p ? S.lis : null;
     so = new Set(L ? L[1] : []);
     nq = new Set(L ? L[2] : []);
   }
-  // The working memory cannot be read. It is taken to hold what the pages last put there; where that is in doubt, it is written again
+  // The working memory cannot be read. The bridge saves what was only playing before it lets a page read the flash, so the two are the same but for a
+  // solo or a "no EQ", which it tells (note lis)
   if (qt) dev = frames(eff());
   else if (mine) {
     dev = frames(eff());
     for (const [k, u] of frames(C())) if (!isB(k) && !sameF(fla.get(k), u)) dev.set(k, fla.get(k));
-  } else dev = rb ? rb.f : lisB ? frames(eff()) : frames(C());
+  } else dev = frames(eff());
   if (gl) {
     gl = false;
     if ($('#dlg').open) $('#dlg').close();
@@ -3354,17 +3591,45 @@ function got(w, by, qt) {
   }
   base();
   save();
+  if (again_) {
+    again_ = false;
+    clearTimeout(rpT);
+    rpT = setTimeout(() => pl || !dev || pull(0, true), 100);
+  }
   if (!qt)
     toast(
-      diff ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
+      keepOld ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
     );
   if (!qt) render();
   else if (diff) softR();
+  if (qt) return;
+  // Copy over another preset: it is written now that the DSP is on it
+  const x = after;
+  after = null;
+  if (x && x.p === S.p) {
+    change('copy', () => (S.cfg[S.p] = x.c));
+    toast(`Copied to preset ${S.p + 1}, which is the one in use now.`);
+  }
+  if (hush) {
+    hush = false;
+    const t = risky(C()),
+      on = () => {
+        S.mute = false;
+        tx(fr(0x17, 0));
+        head();
+      };
+    if (t) ask(`Check ${t.name} in this preset`, `${why(t)} With no series capacitor, that can burn a tweeter. The sound is muted.`, 'Play anyway', on);
+    else on();
+  }
 }
-let eq = [],
+let after = null, // {p, c}: what to write in a preset once the DSP has changed to it
+  hush = false; // muted for a change to a preset that this browser has not seen: it plays when its tweeters are known to be safe
+let again_ = false, // read once more when the reading under way ends
+  eq = [],
   eT = 0,
   needR = false,
-  lsS = '';
+  lsS = '',
+  lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
 function said() {
   if (!live() || !dev) return;
@@ -3372,6 +3637,7 @@ function said() {
     s = JSON.stringify(v);
   if (s === lsS) return;
   lsS = s;
+  lsM.push(s);
   note('lis', v);
 }
 function noted(u) {
@@ -3409,6 +3675,7 @@ function noted(u) {
     const p = +k[1],
       c = S.cfg[p];
     if (!Array.isArray(v.o) || !Array.isArray(v.i)) return;
+    meta(); // a name changed here a moment ago is newer than this
     mR[p] = v.t || 0;
     if ((v.t || 0) >= (c.mt || 0)) {
       setMeta(c, v);
@@ -3421,7 +3688,10 @@ function noted(u) {
     return;
   }
   if (k !== 'lis' || !Array.isArray(v) || !Array.isArray(v[1]) || !Array.isArray(v[2])) return;
-  lsS = JSON.stringify(v);
+  const s = JSON.stringify(v);
+  if (lsM[0] === s) lsM.shift();
+  if (lsM.length) return; // a newer one of mine is on its way, and it will be the last word
+  lsS = s;
   if (v[0] !== S.p) return;
   const on = v[1].length || v[2].length;
   if (!dev) {
@@ -3441,10 +3711,15 @@ function noted(u) {
     if (live() && dev && !pend) sync0();
   }, 500);
 }
-// Do not redraw under a field being typed in or a point being dragged: do it when that ends
+// Do not redraw under a finger, a field being typed in or a point being dragged: a button that is replaced between press and release does nothing.
+// It is done when that ends
+let ptr = false;
+document.addEventListener('pointerdown', () => (ptr = true), true);
+for (const x of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(x, () => (ptr = false), true);
+const later = () => (ptr ? (needR = true) : render());
 function softR() {
   const e = document.activeElement;
-  if (dr || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
+  if (dr || ptr || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
     needR = true;
   else {
     needR = false;
@@ -3463,7 +3738,21 @@ function echo1(f) {
     return;
   }
   if (c === 0x13 || c === 0x30 || c === 0x19) {
-    eq.push(f.slice());
+    // Reading the preset just now: what was read may be older than this
+    if (!dev) return void (again_ = true);
+    // The bridge does things in order. If a write of mine to the same place has no answer yet, it comes after this one and wins
+    const at = u => u[1] === c && u[3] === f[3] && u[4] === f[4],
+      mine = [...fly.flatMap(x => x.b), ...q].filter(at);
+    if (c === 0x19 ? mine.length : mine.some(u => !(u[2] & 0x40)) && mine.some(u => !(u[2] & 0x20))) return;
+    f = f.slice();
+    if (c !== 0x19 && mine.some(u => !(u[2] & 0x40))) {
+      if (f[2] & 0x20) return;
+      f = flg(f, 0xc0);
+    } else if (c !== 0x19 && mine.length) {
+      if (f[2] & 0x40) return;
+      f = flg(f, 0xa0);
+    }
+    eq.push(f);
     clearTimeout(eT);
     eT = setTimeout(echoed, 30);
     return;
@@ -3581,7 +3870,7 @@ function autoD() {
     dfT = w;
     return void dread();
   }
-  if (prT !== k + p && (!meaP() || oldM()) && location.protocol === 'http:' && location.host === S.host) {
+  if (prT !== k + p && (!meaP() || oldM()) && !ON && location.protocol === 'http:' && location.host === S.host) {
     prT = k + p;
     fetch('dirac?' + new URLSearchParams({ n: dses[p].n, t: dses[p].t }))
       .then(r => (r.ok ? r.arrayBuffer().then(b => [b, +r.headers.get('X-Saved') || 0]) : null))
@@ -3711,17 +4000,41 @@ function sendAll() {
     },
   );
 }
-const sv = () => tx(fr(0x42, Math.round(-2 * cur), subByte(S.sub)));
+// Volume. The page tells the bridge from where to where (F8, from, to), and the bridge goes up in small steps. If the volume is not where the page
+// thinks, the knob has just moved it: nothing is done, and the answer (F8, 0, volume) puts the page right. volT: where it is going, volF: answers to come
+let volT = null,
+  volF = 0;
+const half = v => Math.round(-2 * v);
 function setVol(v) {
+  const from = S.vol;
   S.vol = clamp(Math.round(v * 2) / 2, -72, S.cap);
+  if (live() && S.vol !== from) {
+    volT = S.vol;
+    volF++;
+    ws.send(Uint8Array.from([248, half(from), half(S.vol)]));
+  }
   save();
   head();
 }
-// Up in small steps, and only when the DSP has taken the one before: a slow link makes it slower, never a jump. Down at once
+function volume(u) {
+  const v = u[2] === 255 ? cur : -u[2] / 2;
+  if (volF) volF--;
+  if (u[1]) {
+    if (!volF) S.vol = volT = v; // the bridge may have a limit of its own
+  } else {
+    volF = 0;
+    volT = null;
+    S.vol = cur = v;
+  }
+  save();
+  head();
+}
+// The subwoofer level goes with the volume in one command: FF asks the bridge to leave the volume as it is
+const sv = () => tx(fr(0x42, live() ? 255 : half(cur), subByte(S.sub)));
+// Simulation: the same slow way up
 setInterval(() => {
-  if (!S || cur === S.vol || (cur < S.vol && has(x => x[1] === 0x42))) return;
+  if (!S || live() || cur === S.vol) return;
   cur = cur < S.vol ? Math.min(S.vol, cur + 1.5) : S.vol;
-  sv();
   head();
 }, 90);
 // Editing
@@ -3731,7 +4044,22 @@ const get = (o, p) => p.split('.').reduce((a, k) => a[k], o),
       l = k.pop();
     k.reduce((a, x) => a[x], o)[l] = v;
   };
-const risky = c => c.outs.find(o => o.role === 'tw' && o.on && (o.hp.by || o.hp.raw || o.hp.f < S.guard));
+// Protection of the tweeters. A tweeter that plays needs a high-pass at S.guard or above, of 12 dB per octave or more; pasted coefficients are measured.
+// The speakers are the same in every preset, so an output with no type here has the type it has in another one
+const roleOf = (c, i) => (c.outs[i].role !== 'none' ? c.outs[i].role : (S.cfg.map(x => x.outs[i].role).find(x => x !== 'none') ?? 'none'));
+function cover(c, i) {
+  const o = c.outs[i],
+    h = o.hp;
+  if (!o.on || roleOf(c, i) !== 'tw') return Infinity;
+  if (h.by) return 0;
+  if (h.raw) return db(mag(h.raw, S.guard / 2)) < -9 && db(mag(h.raw, S.guard / 4)) < -20 ? Infinity : 1;
+  return h.t === 'BW_1' ? h.f / 10 : h.f >= S.guard ? Infinity : h.f;
+}
+const why = o =>
+  `It ${o.hp.by ? 'has no high-pass' : o.hp.raw ? 'has a high-pass of its own that lets too much bass through' : `has its high-pass at ${hz(o.hp.f)}, ${XT[o.hp.t]}`}. The limit is ${hz(S.guard)} and 12 dB per octave (Setup, Limits).`;
+const risky = c => c.outs.find((o, i) => cover(c, i) < Infinity);
+// The first tweeter that would be less protected in b than it is in a
+const worse = (a, b) => b.outs.find((o, i) => cover(b, i) < Infinity && cover(b, i) < cover(a, i) - 1e-9);
 const lim = {
   gain: [-72, 12],
   delay: [0, 960],
@@ -3748,11 +4076,11 @@ const lim = {
 function mark(p) {
   const t = Date.now();
   if (!(last.p === p && t - last.t < 900)) {
-    U.push([S.p, JSON.stringify(C())]);
-    if (U.length > 60) U.shift();
-    R = [];
+    const c = JSON.stringify(C());
+    undoable(S.p, c, c);
   }
   last = { p, t };
+  S.own[S.p] = 1;
 }
 const mate = p => {
   const c = C();
@@ -3768,7 +4096,7 @@ const mate = p => {
   }
   return '';
 };
-const guardMsg = () => `The high-pass would be off, custom or below ${hz(S.guard)}. That can burn a tweeter with no series capacitor.`;
+const guardMsg = o => `The high-pass of ${o ? o.name : 'a tweeter'} would be off, below ${hz(S.guard)}, or weaker than 12 dB per octave. That can burn a tweeter with no series capacitor.`;
 function set(p, v, ok) {
   const k = p.split('.').pop(),
     c = C(),
@@ -3778,16 +4106,20 @@ function set(p, v, ok) {
     if (lim[k]) v = clamp(v, ...lim[k]);
   }
   if (v === old) return;
-  if (!ok) {
-    const t = clone(c);
-    put(t, p, v);
-    if (risky(t) && !risky(c))
-      return ask('Tweeter unprotected', guardMsg(), 'Change anyway', () => {
-        set(p, v, 1);
-        render();
-      });
-  }
+  const t = clone(c);
+  apply(t, p, v);
+  const w = !ok && worse(c, t);
+  if (w)
+    return ask('Tweeter unprotected', guardMsg(w), 'Change anyway', () => {
+      set(p, v, 1);
+      render();
+    });
   mark(p);
+  S.cfg[S.p] = t;
+  done();
+}
+// One change, with what it brings: the linked channel gets the same
+function apply(c, p, v) {
   const ps = [p, mate(p)].filter(Boolean),
     L = /^(outs|ins)\.(\d+)\.(lq|lx|lh|ll)$/.exec(p);
   if (L) {
@@ -3801,7 +4133,7 @@ function set(p, v, ok) {
     if (v >= 0) {
       A[v][f] = i;
       const cp = { lq: ['peq'], lx: ['hp', 'lp'], lh: ['hp'], ll: ['lp'] }[f];
-      cp.forEach(x => (A[v][x] = clone(A[i][x])));
+      cp.forEach(x => (A[i][x] = clone(A[v][x]))); // "same as" means what it says: this one takes what the other has
     }
   } else
     for (const x of ps) {
@@ -3811,9 +4143,11 @@ function set(p, v, ok) {
         delete o.raw;
       }
     }
-  done();
 }
-function done() {
+let edits = 0;
+function done(old) {
+  edits++;
+  if (!old && U.length) U[U.length - 1][2] = JSON.stringify(C());
   base();
   save();
   sync();
@@ -3826,15 +4160,51 @@ function change(k, fn) {
   done();
   render();
 }
+// The same, asking first if it leaves a tweeter with less protection
+function guarded(k, fn, yes, then) {
+  const t = clone(C());
+  fn(t);
+  const w = worse(C(), t),
+    go = () => {
+      change(k, () => (S.cfg[S.p] = t));
+      then?.();
+    };
+  w ? ask('Tweeter unprotected', guardMsg(w), yes, go) : go();
+}
+// Undo takes back what this page changed, and leaves what other pages did meanwhile. Each step keeps the preset before and after
+const undoable = (p, a, b) => {
+  U.push([p, a, b]);
+  if (U.length > 60) U.shift();
+  R = [];
+};
+function back(now, from, to) {
+  if (JSON.stringify(from) === JSON.stringify(to)) return now;
+  const box = x => x && typeof x === 'object';
+  if (![now, from, to].every(box) || Array.isArray(from) !== Array.isArray(to) || (Array.isArray(from) && (from.length !== to.length || now.length !== to.length)))
+    return clone(to ?? null) ?? undefined;
+  const o = Array.isArray(now) ? [...now] : { ...now };
+  for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    const v = back(now[k], from[k], to[k]);
+    if (v === undefined) delete o[k];
+    else o[k] = v;
+  }
+  return o;
+}
 function hist(A, B) {
-  const x = A.pop();
+  const x = A[A.length - 1];
   if (!x) return;
-  B.push([x[0], JSON.stringify(S.cfg[x[0]])]);
-  S.p = x[0];
-  S.cfg[x[0]] = JSON.parse(x[1]);
-  last = {};
-  done();
-  render();
+  const c = x[0] === S.p ? back(C(), JSON.parse(x[2]), JSON.parse(x[1])) : JSON.parse(x[1]),
+    go = () => {
+      A.pop();
+      B.push([x[0], x[2], x[1]]);
+      S.p = x[0];
+      S.cfg[S.p] = c;
+      last = {};
+      done(true);
+      render();
+    },
+    t = worse(C(), c);
+  t ? ask('Tweeter unprotected', guardMsg(t), 'Undo anyway', go) : go();
 }
 // Controls
 const pid = p => 'c-' + p.replace(/\W/g, '-');
@@ -3862,7 +4232,7 @@ const tabs = (k, o) =>
 const pick = (k, o, l) =>
   `<div class="pick" role="group" aria-label="${l}">${o.map(([v, t]) => `<button data-a="go" data-k="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`;
 const rng = (id, v, a, b, l) =>
-  `<input type="range" id="${id}" min="${a}" max="${b}" step=".5" value="${v}" style="--p:${clamp(((v - a) / (b - a)) * 100, 0, 100)}%" aria-label="${l}">`;
+  `<span class="trk"><input type="range" id="${id}" min="${a}" max="${b}" step=".5" value="${v}" style="--p:${clamp(((v - a) / (b - a)) * 100, 0, 100)}%" aria-label="${l}"></span>`;
 const flag = (k, t) => swt(S[k], t, `data-a="flag" data-k="${k}"`);
 const lk = (p, l, A) => {
   const i = +p.split('.')[1],
@@ -3874,11 +4244,11 @@ const others = (id, l, k) =>
   `<div class="f"><label for="${id}">${l}</label><select id="${id}" data-copy="${k}"><option value="">Choose a speaker</option>${C()
     .outs.map((y, j) => (j === S.ch ? '' : `<option value="${j}">${esc(y.name)}</option>`))
     .join('')}</select></div>`;
-const bqb = (p, B, n, id = 'bq') =>
-  `<div class="f"><label for="${id}">Coefficients for miniDSP at 48 kHz, up to ${n} biquad${n > 1 ? 's' : ''}</label><textarea id="${id}" spellcheck="false">${showBq(B)}</textarea><button class="b" data-a="bq" data-k="${p}" data-n="${n}">Apply coefficients</button></div>`;
+const bqb = (p, B, n, id = 'bq', w = '') =>
+  `<div class="f"><label for="${id}">${w ? `${w} coefficients` : 'Coefficients'} for miniDSP at 48 kHz, up to ${n} biquad${n > 1 ? 's' : ''}</label><textarea id="${id}" spellcheck="false">${showBq(B)}</textarea><button class="b" data-a="bq" data-k="${p}" data-n="${n}">Apply coefficients</button></div>`;
 const xf = (p, t, extra = '') => {
   const x = get(C(), p);
-  return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', XT)}</div>${extra}</div>`;
+  return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', p.startsWith('ins') ? XI : XT)}</div>${extra}</div>`;
 };
 const fst = f => (f.by ? 'Off' : f.raw ? 'Custom' : hs(f.f)),
   inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn),
@@ -3963,10 +4333,15 @@ ${KIND.flatMap(([r, , s]) =>
   }),
 ).join('')}</svg>`;
 }
+// What plays in the DSP now, whoever put it there
+const warn = () => {
+  const o = risky(C());
+  return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
+};
 const V = {
   listen() {
     const c = C();
-    return `<div id="ls"><section class="ctl"><div class="big" id="bv"></div><div class="fad"><button data-a="vol" data-d="-1" aria-label="Volume down 1 dB">−</button>${rng('vol', S.vol, -60, S.cap, 'Volume')}<button data-a="vol" data-d="1" aria-label="Volume up 1 dB">+</button></div><p class="note">Stops at ${nf(S.cap)} dB, the limit you set.</p>
+    return `<div id="ls"><section class="ctl"><div class="big" id="bv"></div><div class="fad"><button data-a="vol" data-d="-1" aria-label="Volume down 1 dB">−</button>${rng('vol', S.vol, -60, S.cap, 'Volume')}<button data-a="vol" data-d="1" aria-label="Volume up 1 dB">+</button></div><p class="note">Stops at ${nf(S.cap)} dB, the limit you set.${live() || lost ? '' : ' <strong>This is a simulation: nothing is sent to the DSP, and the glow is made up.</strong>'}</p>${warn()}
 <div class="row sp sub"><h2>Subwoofer</h2><strong id="sv"></strong></div><div class="fad s"><button data-a="sub" data-d="-1" aria-label="Subwoofer down 1 dB">−</button>${rng('sub', S.sub, -24, 12, 'Subwoofer level')}<button data-a="sub" data-d="1" aria-label="Subwoofer up 1 dB">+</button></div>
 <div class="pre">${S.cfg.map((x, i) => `<button data-a="preset" data-i="${i}" aria-pressed="${i === S.p}"><b>${i + 1}</b>${esc(x.name)}</button>`).join('')}</div><div>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div></section><section class="stage">${car()}<p class="note">Glow shows what each speaker is playing. Tap one to tune it.</p></section></div>`;
   },
@@ -3989,9 +4364,9 @@ const V = {
       if (i < 0) return '<div class="cell"></div>';
       const o = c.outs[i],
         p = 'outs.' + i;
-      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
+      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" min="0" max="1000" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
     };
-    return `<div class="row sp"><h1>All speakers</h1><div class="row opt">${flag('sum', 'Sum')}${flag('ph', 'Phase')}${flag('mko', 'Markers')}${pick(
+    return `<div class="row sp"><h1>All speakers<small class="pn">Preset ${S.p + 1}, ${esc(c.name)}</small></h1><div class="row opt">${flag('sum', 'Sum')}${flag('ph', 'Phase')}${flag('mko', 'Markers')}${pick(
       'side',
       [
         ['L', 'Left'],
@@ -3999,7 +4374,7 @@ const V = {
         ['A', 'Both'],
       ],
       'Side shown',
-    )}</div></div><svg class="ch" id="cc" role="img" aria-label="Filter curves of every speaker"></svg>${S.ph ? '<h3>Phase, degrees</h3><svg class="ch lo" id="cp" role="img" aria-label="Phase curves"></svg>' : ''}${S.mko ? `<div class="row"><span class="note">Tap the graph to add or remove a marker.</span>${S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div>` : ''}<div class="scx"><table id="mkv"></table></div>
+    )}</div></div>${warn()}<svg class="ch" id="cc" role="img" aria-label="Filter curves of every speaker"></svg>${S.ph ? '<h3>Phase, degrees</h3><svg class="ch lo" id="cp" role="img" aria-label="Phase curves"></svg>' : ''}${S.mko ? `<div class="row"><span class="note">Tap the graph to add or remove a marker.</span>${S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div>` : ''}<div class="scx"><table id="mkv"></table></div>
 <div class="row sp bar">${tabs('tb', [
       ['lev', 'Levels'],
       ['tim', 'Timing'],
@@ -4030,7 +4405,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
     )
       .map(
         ([r, n]) =>
-          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${cell(P[r][0])}${cell(P[r][1])}<div class="tg">${
+          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
             S.dist && T
               ? ''
               : mv(
@@ -4110,7 +4485,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     return `<button class="t more" data-a="flag" data-k="more" aria-expanded="${S.more}">${S.more ? 'Fewer options' : 'More options'}</button>${S.more ? `<div class="mor">${h}<div class="f"><span class="lb">On the graph</span>${flag('mko', 'Markers')}${S.mko && S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div></div>` : ''}`;
   },
   e_xo(o, p) {
-    return `<div class="two">${xf(p + '.hp', 'High-pass')}${xf(p + '.lp', 'Low-pass')}</div>${this.more(`${others('cpx', 'Copy this crossover once to', 'xo')}${lk(p + '.lx', 'Keep the same crossover as', C().outs)}${bqb(p + '.hp', xo(o.hp, true, 4), 4)}${bqb(p + '.lp', xo(o.lp, false, 4), 4, 'bq2')}`)}`;
+    return `<div class="two">${xf(p + '.hp', 'High-pass')}${xf(p + '.lp', 'Low-pass')}</div>${this.more(`${others('cpx', 'Copy this crossover once to', 'xo')}${lk(p + '.lx', 'Same crossover as', C().outs)}${bqb(p + '.hp', xo(o.hp, true, 4), 4, 'bq', 'High-pass')}${bqb(p + '.lp', xo(o.lp, false, 4), 4, 'bq2', 'Low-pass')}`)}`;
   },
   e_eq(o, p) {
     const b = S.band,
@@ -4127,7 +4502,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       )
       .join(
         '',
-      )}${o.peq.some((y, j) => !used(o, j) && S.nb !== j) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Keep the same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
+      )}${o.peq.some((y, j) => !used(o, j) && S.nb !== j) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
   },
   e_lev(o, p) {
     return `<div class="flds">${num(p + '.gain', 'Level', 0.5, 'dB')}${S.unit === 'cm' ? num(p + '.delay', 'Delay as distance', 1, 'cm', 1, 34.3 / 48) : num(p + '.delay', 'Delay', 1, 'ms', 2, 1 / 48)}${sel(p + '.role', 'Speaker type', ROLES)}</div><div class="row">${tog(p + '.inv', 'Inverted polarity')}<span class="note">${S.unit === 'cm' ? nf(o.delay / 48, 2) + ' ms' : nf((o.delay / 48) * 34.3) + ' cm of air'}</span><button class="t" data-a="unit">Show in ${S.unit === 'cm' ? 'ms' : 'cm'}</button></div>`;
@@ -4215,7 +4590,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -4227,7 +4602,7 @@ ${sec(
     .map(i => `<button class="b" data-a="cp" data-i="${i}">${i + 1}, ${esc(S.cfg[i].name)}</button>`)
     .join(
       '',
-    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 3150 Hz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
+    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 5 kHz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
 )}
 ${sec(
   'Speakers',
@@ -4363,25 +4738,32 @@ function head() {
     b.innerHTML = S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
     const r = $('#vol');
-    if (!r.matches(':active')) r.value = S.vol;
+    if (bar?.id !== 'vol') r.value = S.vol;
     r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
     $('#sv').textContent = (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
     const s = $('#sub');
-    if (!s.matches(':active')) s.value = S.sub;
+    if (bar?.id !== 'sub') s.value = S.sub;
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
   }
 }
 function render() {
   const m = $('#view'),
     t = m.scrollTop,
-    f = document.activeElement?.id;
+    e = document.activeElement,
+    d = { ...e?.dataset },
+    // what has the focus, to give it back: by id, or by what the button does
+    f = e?.id ? e.id !== 'ps' && '#' + e.id : e?.matches?.('#view button,#view [role=button],#nav button') && e.tagName + Object.entries(d).filter(([k]) => !/^(g|n|tip)$/.test(k)).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+  // A field that is open here is about to disappear: what is half typed in it is not a value yet
+  m.dataset.of = -1;
+  if (m.contains(e) && /^(INPUT|TEXTAREA)$/.test(e.tagName)) e.blur();
   $('#nav').innerHTML = NAV.map(
     ([k, l, d]) =>
       `<button data-a="go" data-k="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>${l}</button>`,
   ).join('');
   m.innerHTML = V[S.tab]();
+  m.dataset.of = S.p;
   m.scrollTop = t;
-  if (f && f !== 'ps') document.getElementById(f)?.focus({ preventScroll: true });
+  if (f) $(f)?.focus({ preventScroll: true });
   head();
   draw();
 }
@@ -4451,18 +4833,17 @@ function chart(id, lo, hi, step, cs, nodes, xs) {
     l =>
       (g += `<text x="${clamp(l[0], L + 24, w - 40)}" y="${clamp(l[1] - 8, T + 12, h - B - 6)}" text-anchor="middle" style="fill:${l[3]};font-weight:600">${esc(l[2])}</text>`),
   );
-  const nd = g.length;
-  (nodes || []).forEach(
-    n =>
-      (g += `<g data-n="${n.i}" style="cursor:grab" opacity="${n.off ? 0.4 : 1}"><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="22" fill="transparent"/><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="13" fill="${n.s ? 'var(--on)' : 'var(--pan)'}" stroke="var(--on)" stroke-width="2.5"/><text x="${x(n.f)}" y="${y(clamp(n.g, lo, hi)) + 5}" text-anchor="middle" style="fill:${n.s ? 'var(--onx)' : 'var(--ink)'};font-weight:600"></text></g>`),
-  );
   (xs || []).forEach(([k, X]) => {
     const q = x(clamp(X.f, 20, 20000)),
       d = k === 'hp' ? -1 : 1,
       t = clamp(q + (d < 0 ? -74 : 0), L, w - Z - 74);
-    g += `<g data-x="${k}" class="xh"><line x1="${q}" x2="${q}" y1="${T}" y2="${h - B}"/><rect x="${t}" y="${h - B - 34}" width="74" height="34"/><rect x="${q - 24}" y="${T}" width="48" height="${h - B - T}" class="hit"/><text x="${t + 37}" y="${h - B - 12}" text-anchor="middle">${k === 'hp' ? 'HP' : 'LP'} ${hs(X.f)}</text></g>`;
+    g += `<g ${S.sect === 'xo' ? `data-x="${k}" class="xh"` : 'data-a="go" data-k="sect" data-v="xo" class="xh no"'}><line x1="${q}" x2="${q}" y1="${T}" y2="${h - B}"/><rect x="${t}" y="${h - B - 34}" width="74" height="34"/>${S.sect === 'xo' ? `<rect x="${q - 24}" y="${T}" width="48" height="${h - B - T}" class="hit"/>` : ''}<text x="${t + 37}" y="${h - B - 12}" text-anchor="middle">${k === 'hp' ? 'HP' : 'LP'} ${hs(X.f)}</text></g>`;
   });
-  s.innerHTML = g + (xs ? '' : '');
+  (nodes || []).forEach(
+    n =>
+      (g += `<g data-n="${n.i}" style="cursor:grab" opacity="${n.off ? 0.4 : 1}"><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="22" fill="transparent"/><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="13" fill="${n.s ? 'var(--on)' : 'var(--pan)'}" stroke="var(--on)" stroke-width="2.5"/><text x="${x(n.f)}" y="${y(clamp(n.g, lo, hi)) + 5}" text-anchor="middle" style="fill:${n.s ? 'var(--onx)' : 'var(--ink)'};font-weight:600"></text></g>`),
+  );
+  s.innerHTML = g;
 }
 // Filter of the input that feeds an output: the high-pass of an input, or its low-pass when it comes through the bass sum. With several sources, the loudest
 function inS(c, n) {
@@ -4496,7 +4877,8 @@ function draw() {
       if (!fed(i)) return;
       const q = S.side === 'A' ? -1 : S.side === 'R' ? 1 : 0;
       if (o.role !== 'sub' && q >= 0 && sd(o, i) !== q) return;
-      const z = cplx(e, i);
+      const z = cplx(e, i),
+        zs = S.side === 'A' ? cplx(e, i, true) : z;
       if (!z) return;
       const f = path(e, i),
         ph = q => {
@@ -4504,7 +4886,7 @@ function draw() {
           return (Math.atan2(b, a) * 180) / Math.PI;
         },
         R2 = S.side === 'A' && sd(o, i) === 1 && o.role !== 'sub';
-      Z.push(z);
+      Z.push(zs);
       K.push({
         f,
         c: col(o.role),
@@ -4649,7 +5031,7 @@ function tunned(u) {
   } catch {
     return;
   }
-  // Online: whether the car has the DSP. On the local network the page only gets in when it does
+  // Whether the bridge has the DSP
   if ('dsp' in m) {
     ro = !!m.ro;
     if (up) ended();
@@ -4657,7 +5039,6 @@ function tunned(u) {
     return m.dsp ? begin() : head();
   }
   if (!('on' in m)) return;
-  ro = !!m.ro;
   tn = m;
   tnE = m.err || '';
   if (tnE)
@@ -4676,18 +5057,18 @@ const tunTx = o => {
     b = new Uint8Array(j.length + 1);
   b[0] = 0xfb;
   b.set(j, 1);
-  if (live()) ws.send(b);
+  if (ws?.readyState === 1) ws.send(b);
 };
 function tunV(sec) {
   if (ON)
     return sec(
       'Online access',
       'This page came through the server on the internet.',
-      '<p class="note">The address and the password are changed in the app opened on the local network.</p>',
+      '<p class="note">The address and the password are changed in the app opened on the local network. A new password signs out every browser.</p><div class="row"><button class="b" data-a="out" data-tip="This browser will need the password again.">Sign out of this browser</button></div>',
     );
   const on = tn && (tn.on || tnO);
-  let b = '<p class="note">Connect to the DSP on the local network to set this.</p>';
-  if (live() && tn)
+  let b = '<p class="note">Connect on the local network to set this.</p>';
+  if (tn)
     b = `<div class="pick">${[
       ['', 'Local only', 'Only devices on the same network open the app.'],
       ['1', 'Local and online', 'The app also opens from the internet, with a password. The local address keeps working.'],
@@ -4695,7 +5076,7 @@ function tunV(sec) {
       .map(([v, t, h]) => `<button data-a="tun" data-v="${v}" data-tip="${h}" aria-pressed="${!!on === !!v}">${t}</button>`)
       .join(
         '',
-      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again in 15 minutes.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
+      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again by itself.', other: 'Another device with the same password is online in place of this one. This one comes back when it leaves.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
   return sec(
     'Online access',
     'Opens the app from any network, through a server on the internet. The browser in the Tesla needs this, because it refuses local addresses.',
@@ -4737,16 +5118,21 @@ function base() {
   bas = B;
 }
 let turn = 0,
-  tk = 0;
+  tk = 0,
+  idle = 0,
+  used_ = Date.now();
+document.addEventListener('pointerdown', () => (used_ = Date.now()), true);
 setInterval(() => {
   if (!S) return;
-  const free = !q.length && !fly.length;
+  const free = !q.length && !fly.some(x => !x.poll);
   if (dsQ.length && live() && dev && !pl && free && okDsp()) dsQ.splice(0).forEach(a => tx(rd(a, 59), true));
   else if (free && !pend) autoD();
   // The bridge answers every parcel, even when the DSP does not. If one stays without an answer, the link is dead
-  if (fly.length && Date.now() - fly[0].t > 8000) return ws.close();
+  if (fly.length && Date.now() - fly[0].t > 8000) return closed(ws);
   if (pl && !pl.qt && !pl.bg) $('#st').textContent = 'Reading';
   if (gl && live() && !dev && !pl && okDsp() && ++tk % 40 === 0) pull(0, false, true);
+  // Connected to a DSP that was still starting and did not say what it is
+  if (live() && !dev && !pl && (!okDsp() || dts.length < 4) && free && ++tk % 8 === 0) for (const f of hello()) tx(f, true);
   if (total) {
     const w = [...fly.flatMap(x => x.b), ...q].filter(isW).length;
     $('#st').textContent = w ? `Sending ${Math.round(100 - (100 * w) / total)}%` : 'Live';
@@ -4755,7 +5141,9 @@ setInterval(() => {
   if (document.hidden) return;
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
-  if (live() && !q.length && !fly.length) {
+  // Left alone for a while: through the server, once a second is enough
+  if (live() && !fly.some(x => x.poll) && !(ON && Date.now() - used_ > 300000 && ++idle % 8)) {
+    const l = [rd(0xffd8, 4), rd(0xffe9, 1)];
     const a = cm
       ? [[688, 12]]
       : S.tab === 'signal'
@@ -4769,17 +5157,16 @@ setInterval(() => {
           : [];
     if (a.length) {
       const [x, n] = a[turn++ % a.length];
-      tx(fr(0x14, x >> 8, x & 255, n), true);
+      l.push(fr(0x14, x >> 8, x & 255, n));
     }
-    tx(rd(0xffd8, 4), true);
     if (dev && ++tk % 8 === 0)
       for (const [x, n] of [
         [0xffc8, 16],
-        [0xffe9, 1],
         [0xffe0, 1],
         [0xffe7, 2],
       ])
-        tx(rd(x, n), true);
+        l.push(rd(x, n));
+    ship(l, true);
   }
   if (cm && live()) {
     const v = lvl[688 + S.ch];
@@ -4820,6 +5207,10 @@ function grp(ids, f, v) {
   render();
 }
 const A = {
+  async out() {
+    await fetch('logout', { method: 'POST' }).catch(() => {});
+    location.replace('signin');
+  },
   tun(d) {
     if (!d.v) {
       tnO = false;
@@ -4965,30 +5356,36 @@ const A = {
     save();
     render();
   },
-  preset(d) {
+  preset(d, c) {
     const i = +d.i;
     if (i === S.p) return;
-    const go = () => {
-      if (live() && dev && fla) {
-        sync0();
-        commit();
-      }
-      so.clear();
-      nq.clear();
-      S.p = i;
-      U = [];
-      R = [];
-      pT = Date.now();
-      fla = null;
-      dev = live() ? null : frames(C());
-      tx(fr(0x25, i, 0));
-      base();
-      save();
-      render();
-      pull();
-    };
-    const r = risky(S.cfg[i]);
-    r ? ask('Tweeter unprotected in this preset', `${r.name} has its high-pass off, custom or below ${hz(S.guard)}.`, 'Switch anyway', go) : go();
+    // Does this browser know what the DSP has there? If not, what it would warn about is not what would play
+    const known = !live() || (S.ts[i] && S.ts[i] === dts[i] && S.sg[i] === sig(S.cfg[i])),
+      go = () => {
+        if (live() && dev && fla) {
+          sync0();
+          commit();
+        }
+        so.clear();
+        nq.clear();
+        if (!known && !S.mute && !hush) {
+          hush = S.mute = true;
+          tx(fr(0x17, 1));
+        }
+        after = c ? { p: i, c } : null;
+        tx(fr(0x25, i, 0));
+        S.p = i;
+        U = [];
+        R = [];
+        fla = null;
+        dev = live() ? null : frames(C());
+        base();
+        save();
+        render();
+        pull();
+      },
+      t = known && !c && risky(S.cfg[i]);
+    t ? ask(`Check ${t.name} in that preset`, `${why(t)} With no series capacitor, that can burn a tweeter.`, 'Switch anyway', go) : go();
   },
   step(d) {
     const v = get(C(), d.k);
@@ -5057,14 +5454,28 @@ const A = {
       B = parseBq(t),
       n = +d.n;
     if (!B.length || B.length > n) return toast(`Paste 1${n > 1 ? ' to ' + n : ''} complete biquad${n > 1 ? 's' : ''} (b0, b1, b2, a1, a2).`);
-    if (!B.every(stable)) return toast('Refused: at least one biquad is unstable. Check the sign of a1 and a2.');
     while (B.length < n) B.push([1, 0, 0, 0, 0]);
     const go = () =>
-      change('bq', c => {
-        for (const p of [d.k + '.x', mate(d.k + '.x')]) if (p) get(c, p.replace(/\.x$/, '')).raw = n === 1 ? B[0] : clone(B);
-      });
-    const o = C().outs[S.ch];
-    o.role === 'tw' && d.k.endsWith('.hp') ? ask('Custom tweeter high-pass', guardMsg(), 'Apply anyway', go) : go();
+      guarded(
+        'bq',
+        c => {
+          for (const p of [d.k + '.x', mate(d.k + '.x')]) if (p) get(c, p.replace(/\.x$/, '')).raw = n === 1 ? B[0] : clone(B);
+        },
+        'Apply anyway',
+      );
+    // miniDSP wants a1 and a2 with the sign opposite to the one in books. The wrong one is another filter, often a loud one
+    if (B.some(x => x[3] || x[4]) && B.every(book))
+      return ask(
+        'Sign of a1 and a2',
+        'These coefficients seem to have a1 and a2 as in books. The DSP needs them with the opposite sign, as REW exports them for miniDSP.',
+        'Change the sign and apply',
+        () => {
+          B.forEach(x => ((x[3] = -x[3]), (x[4] = -x[4])));
+          B.every(stable) ? go() : toast('Refused: with the sign changed, at least one biquad is unstable.');
+        },
+      );
+    if (!B.every(stable)) return toast('Refused: at least one biquad is unstable.');
+    go();
   },
   undo() {
     hist(U, R);
@@ -5075,7 +5486,7 @@ const A = {
   conn() {
     if (live()) {
       bye = true;
-      return ws.close();
+      return closed(ws);
     }
     if (lost) {
       // stop waiting for the DSP and use the app as a simulation
@@ -5087,7 +5498,8 @@ const A = {
       w?.close();
       return render();
     }
-    S.host = $('#host').value.trim() || 'minidsp.local';
+    if ($('#host')) S.host = $('#host').value.trim() || 'minidsp.local';
+    if (!$('#host')) lost = true;
     save();
     connect();
   },
@@ -5123,7 +5535,7 @@ const A = {
     toast('Now press the button on your remote.');
   },
   calc() {
-    const O = C().outs.filter(o => o.on && o.dist > 0);
+    const O = C().outs.filter(o => o.dist > 0);
     if (O.length < 2) return toast('Enter at least two distances.');
     const m = Math.max(...O.map(o => o.dist));
     S.dist = false;
@@ -5149,16 +5561,25 @@ const A = {
     }
   },
   cp(d) {
-    const i = +d.i;
-    ask(`Replace preset ${i + 1}?`, `"${S.cfg[i].name}" is replaced by a copy of "${C().name}" in this app.`, 'Replace', () => {
-      const c = clone(C());
-      c.name = (c.name + ' copy').slice(0, 24);
-      S.cfg[i] = c;
-      U = [];
-      R = [];
-      save();
-      render();
-    });
+    const i = +d.i,
+      c = clone(C());
+    c.name = (c.name + ' copy').slice(0, 24);
+    ask(
+      `Replace preset ${i + 1}?`,
+      live()
+        ? `The DSP changes to preset ${i + 1}, and "${S.cfg[i].name}" is replaced by a copy of "${C().name}". You stay in the copy.`
+        : `"${S.cfg[i].name}" is replaced by a copy of "${C().name}" in this app.`,
+      'Replace',
+      () => {
+        if (live()) return A.preset({ i }, c);
+        S.cfg[i] = c;
+        S.own[i] = 1;
+        U = [];
+        R = [];
+        save();
+        render();
+      },
+    );
   },
   rst(d) {
     const c = { a: antiga, n: nova, v: blank, f: () => carry(factory()) }[d.w]();
@@ -5166,35 +5587,38 @@ const A = {
       'Reset this preset?',
       `"${C().name}" becomes "${c.name}". You can undo it.${d.w === 'f' ? ' Outputs 1 and 2 (your tweeters) get the full range with no high-pass. Do not use it with the amplifiers on.' : ''}`,
       'Reset',
-      () => change('rst', () => (S.cfg[S.p] = c)),
+      () => change('rst', () => (S.cfg[S.p] = d.w === 'v' ? carry(c) : c)),
     );
   },
   rew() {
     const r = rew($('#rw').value),
-      i = S.ch;
-    if (!r.length) return toast('No REW filters found in that text.');
+      i = S.ch,
+      skip = r.skip;
+    if (!r.length) return toast(skip.length ? `Nothing imported. The DSP has no equivalent for: ${skip.join(', ')}.` : 'No REW filters found in that text.');
     while (r.length < 10) r.push(pk());
     const P = r.map(p => ({ ...p, f: clamp(p.f, 10, 20000), g: clamp(p.g, -16, 16), q: clamp(p.q, 0.5, 50) }));
     change('rew', c => {
       for (const j of [i, c.outs[i].lq]) if (j >= 0) c.outs[j].peq = clone(P);
     });
-    toast('Filters applied to ' + C().outs[i].name + '.');
+    toast(`${r.used} of ${r.used + skip.length} filters applied to ${C().outs[i].name}.${skip.length ? ` Not imported: ${skip.join(', ')}.` : ''}`);
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun']);
-const stop = () => {
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const stop = any => {
   const w = locked();
-  if (w) toast(w);
-  return !!w;
+  if (!w || (any && !lost && !ro)) return false; // any: does not depend on the preset being read
+  toast(w);
+  return true;
 };
+const ANY = new Set(['vol', 'sub', 'mute', 'preset', 'dirac', 'src']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop())) A[b.dataset.a](b.dataset);
+  if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop(ANY.has(b.dataset.a)))) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (/^(vol|sub)$/.test(t.id) && stop()) return head();
+  if (/^(vol|sub)$/.test(t.id) && stop(true)) return head();
   if (t.id === 'vol') setVol(+t.value);
   if (t.classList.contains('ttl')) t.style.width = (t.value.length + 1) * 0.6 + 'em';
   if (t.id === 'sub') {
@@ -5207,7 +5631,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
-  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
+  if (+$('#view').dataset.of !== S.p && $('#view').contains(t)) return; // typed for a preset that is not the one in use any more
+  if (!/^(host|tu|tp)$/.test(t.id) && stop(t.id === 'ps')) {
     t.blur();
     if (t.id === 'ps') t.value = S.p;
     return render();
@@ -5222,27 +5647,30 @@ document.addEventListener('change', e => {
     if (t.value) set(t.value + '.on', true);
     return render();
   }
+  const nv = parseFloat(t.value);
+  if (/^(cap|hold|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
   if (t.id === 'cap') {
-    S.cap = clamp(+t.value || 0, -40, 0);
+    S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
     if (S.vol > S.cap) setVol(S.cap);
     save();
     render();
   }
   if (t.id === 'hold') {
-    S.hold = clamp(Math.round(+t.value || 0), 0, 600);
+    S.hold = clamp(Math.round(nv), 0, 600);
     note('set', { hold: S.hold });
     save();
     if (dev) plan(true);
     render();
   }
   if (t.id === 'guard') {
-    S.guard = clamp(+t.value || 2000, 500, 10000);
+    S.guard = clamp(nv, 500, 10000);
     save();
     render();
   }
   if (d.h) {
+    if (isNaN(nv)) return later();
     const k = d.h,
-      v = clamp(+t.value || 0, k === 'rem' ? 4 : 0, 6553);
+      v = clamp(nv, k === 'rem' ? 4 : 0, 6553);
     S.hw[k] = +v.toFixed(1);
     const w = Math.round((k === 'rem' ? v - 1 : v) * 10);
     wr(k === 'rem' ? 0xff80 : 0xff86, w & 255, w >> 8);
@@ -5259,15 +5687,9 @@ document.addEventListener('change', e => {
             c.outs[k].hp = clone(s.hp);
             c.outs[k].lp = clone(s.lp);
           }
-      },
-      y = clone(C()),
-      go = () => {
-        change('copyx', put2);
-        toast('Crossover copied to ' + C().outs[j].name + '.');
       };
-    put2(y);
     t.value = '';
-    return risky(y) && !risky(C()) ? ask('Tweeter unprotected', guardMsg(), 'Copy anyway', go) : go();
+    return guarded('copyx', put2, 'Copy anyway', () => toast('Crossover copied to ' + C().outs[j].name + '.'));
   }
   if (d.copy && t.value !== '') {
     const j = +t.value;
@@ -5310,7 +5732,7 @@ document.addEventListener('change', e => {
           }
           toast(`Opened in preset ${S.p + 1}.`);
         };
-        r ? ask('Tweeter unprotected in this file', `${r.name} has its high-pass off, custom or below ${hz(S.guard)}.`, 'Open anyway', go) : go();
+        r ? ask(`Check ${r.name} in this file`, `${why(r)} With no series capacitor, that can burn a tweeter.`, 'Open anyway', go) : go();
       })
       .catch(x => toast(x.message));
   if (!d.p) return;
@@ -5320,25 +5742,38 @@ document.addEventListener('change', e => {
       nv = m && (t.value.trim() || o.name),
       nr = m ? role(nv) : 'none';
     if (m && nr !== 'none' && nr !== o.role && role(o.name) === o.role) {
-      const go = () => {
-          change('ren', c => {
-            c.outs[m[1]].name = nv;
-            c.outs[m[1]].role = nr;
-          });
-          toast(`${nv} is now a ${ROLES[nr].toLowerCase()}. The type is next to the name and in Setup.`);
+      return guarded(
+        'ren',
+        c => {
+          c.outs[m[1]].name = nv;
+          c.outs[m[1]].role = nr;
         },
-        y = clone(C());
-      y.outs[m[1]].role = nr;
-      return risky(y) && !risky(C()) ? ask('Tweeter unprotected', guardMsg(), 'Change anyway', go) : go();
+        'Change anyway',
+        () => toast(`${nv} is now a ${ROLES[nr].toLowerCase()}. The type is next to the name and in Setup.`),
+      );
     }
   }
   if (d.t === 'string' || (t.tagName === 'SELECT' && d.t !== 'number')) set(d.p, t.value.trim() || get(C(), d.p));
   else {
-    let v = parseFloat(t.value) / (+d.c || 1);
+    let v = nv / (+d.c || 1);
+    if (d.p.endsWith('.dist')) v = clamp(v, 0, 1000);
     if (d.p.endsWith('.delay')) v = Math.round(v);
     set(d.p, v);
   }
-  render();
+  later();
+});
+// The decimal comma. Chrome drops it from a number field when its own language uses a point, and 1,5 would become 15
+const comma = (1.1).toLocaleString(navigator.language).includes(',');
+document.addEventListener('beforeinput', e => {
+  if (comma || e.target.type !== 'number' || !e.data?.includes(',')) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, e.data.replace(',', '.'));
+});
+document.addEventListener('paste', e => {
+  if (e.target.type !== 'number') return;
+  e.preventDefault();
+  const v = parseFloat(e.clipboardData.getData('text').trim().replace('−', '-').replace(',', '.'));
+  if (!isNaN(v)) document.execCommand('insertText', false, comma ? String(v).replace('.', ',') : String(v));
 });
 let drt = 0;
 document.addEventListener('click', e => {
@@ -5355,33 +5790,42 @@ document.addEventListener('click', e => {
   save();
   render();
 });
+// Dragging a point or a crossover on the graph. It moves by what the finger moved, so nothing jumps when it is touched, and a crossover only
+// starts once the finger went sideways: a swipe up or down scrolls the page
 let dr = null;
 document.addEventListener('pointerdown', e => {
   const n = e.target.closest?.('#ec [data-n],#ec [data-x]');
   if (!n) return;
-  e.preventDefault();
-  if (stop()) return;
-  const x = n.dataset.x;
-  if (x) S.sect = 'xo';
-  else {
+  if (stop()) return e.preventDefault();
+  const x = n.dataset.x,
+    o = C().outs[S.ch];
+  if (!x) {
+    e.preventDefault();
     S.band = +n.dataset.n;
     S.sect = 'eq';
   }
-  render();
-  dr = { s: $('#ec'), x };
+  const b = x ? o[x] : o.peq[S.band],
+    // the lowest a tweeter that follows this drag may go without being asked: the limit in Setup, or where it is if somebody accepted less
+    tw = x === 'hp' ? [S.ch, o.lx].filter(i => i >= 0 && roleOf(C(), i) === 'tw').map(i => Math.min(S.guard, C().outs[i].hp.f)) : [];
+  dr = { x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
+  if (!x) render();
 });
 document.addEventListener('pointermove', e => {
   if (!dr) return;
-  const s = (dr.s = $('#ec')),
-    r = s.getBoundingClientRect(),
-    m = s._m,
-    o = C().outs[S.ch];
-  let f = 20 * 1000 ** clamp((e.clientX - r.left - m.L) / m.w, 0, 1);
+  const dx = e.clientX - dr.X,
+    dy = e.clientY - dr.Y;
+  if (!dr.go) {
+    if (dr.x ? Math.abs(dx) < 7 : Math.hypot(dx, dy) < 4) return;
+    dr.go = true;
+    if (e.pointerType === 'touch') dr.X += Math.sign(dx) * 7;
+  }
+  const m = $('#ec')?._m;
+  if (!m) return;
+  const f = clamp(dr.f * 1000 ** ((e.clientX - dr.X) / m.w), dr.min, 20000);
   if (dr.x) {
     const p = `outs.${S.ch}.${dr.x}.f`;
-    if (dr.x === 'hp' && o.role === 'tw' && o.hp.f >= S.guard) f = Math.max(f, S.guard);
     last.t = last.p === p ? Date.now() : 0;
-    set(p, +f.toPrecision(3));
+    set(p, +f.toPrecision(3), 1);
     const i = document.getElementById(pid(p));
     if (i) i.value = get(C(), p);
     return;
@@ -5392,7 +5836,7 @@ document.addEventListener('pointermove', e => {
   set(p + '.f', +f.toPrecision(3));
   last = { p: p + '.g', t: last.p === p + '.f' ? Date.now() : last.t };
   S.nb = S.band;
-  set(p + '.g', Math.round((m.hi - ((e.clientY - r.top - m.T) / m.h) * (m.hi - m.lo)) * 2) / 2);
+  set(p + '.g', Math.round((dr.g - (dy / m.h) * (m.hi - m.lo)) * 2) / 2);
   last = { p: k, t: Date.now() };
   for (const x of ['f', 'g']) {
     const i = document.getElementById(pid(p + '.' + x));
@@ -5402,12 +5846,46 @@ document.addEventListener('pointermove', e => {
 for (const x of ['pointerup', 'pointercancel'])
   document.addEventListener(x, () => {
     if (dr) {
+      if (dr.go) drt = Date.now();
       dr = null;
-      drt = Date.now();
       last = {};
       render();
     }
   });
+// The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
+// changes nothing, so the volume cannot go to the end of the bar by accident
+let bar = null;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('.trk');
+  if (!b || e.button) return;
+  const r = b.querySelector('input'),
+    w = b.getBoundingClientRect();
+  if (stop(true)) return;
+  bar = { r, id: r.id, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
+  if (bar.go) {
+    e.preventDefault();
+    r.focus({ preventScroll: true });
+    slide(e);
+  }
+});
+function slide(e) {
+  const t = bar.b - bar.a,
+    v = e.pointerType === 'mouse' ? bar.a + ((e.clientX - bar.l) / bar.w) * t : bar.v + ((e.clientX - bar.X) / bar.w) * t,
+    x = clamp(Math.round(v * 2) / 2, bar.a, bar.b);
+  if (x === +bar.r.value) return;
+  bar.r.value = x;
+  bar.r.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('pointermove', e => {
+  if (!bar) return;
+  if (!bar.go) {
+    if (Math.abs(e.clientX - bar.X) < 8) return;
+    bar.go = true;
+    bar.X = e.clientX;
+  }
+  slide(e);
+});
+for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (bar = null));
 document.addEventListener(
   'wheel',
   e => {
@@ -5425,6 +5903,10 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.spk')) {
     e.preventDefault();
     return A.ch(e.target.closest('.spk').dataset);
+  }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'hv') {
+    e.preventDefault();
+    return e.target.click();
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) {
     e.preventDefault();
@@ -5469,7 +5951,10 @@ function boot(h) {
   S.dist = false;
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
-  if (!S.host && location.protocol === 'http:') S.host = location.host;
+  if (location.protocol === 'http:') S.host = location.host; // the page comes from the bridge itself
+  if (S.guard === 2000) S.guard = 5000; // the first default, for other tweeters
+  if (!Array.isArray(S.own)) S.own = [0, 1, 2, 3].map(i => (S.sg?.[i] ? 1 : 0));
+  S.cfg.forEach(c => c.ins.forEach(s => [s.hp, s.lp].forEach(x => XI[x.t] || (x.t = 'LR_4')))); // an input has room for two biquads
   S.vol = cur = Math.min(S.vol, S.cap);
   if (!(S.hold >= 0)) S.hold = 10;
   if (!Array.isArray(S.mea)) {
@@ -5488,6 +5973,7 @@ function boot(h) {
   dev = frames(C());
   base();
   render();
+  if (location.protocol === 'http:') lost = true; // until the DSP is there
   if (ON || location.protocol === 'http:') connect();
 }
 window.claude?.hot?.snapshot?.(() => S);
@@ -5508,7 +5994,7 @@ const spkTip = i => {
 };
 const TA = {
   seed: 'Opens the Dirac page, where this channel is drawn: measured, filter and expected result.',
-  undo: 'Takes back the last change to this preset.',
+  undo: 'Takes back the last change made in this browser to this preset. What other pages changed stays.',
   redo: 'Puts back the change you just undid.',
   mute: 'Silences every output of the DSP. Tap again to bring the sound back.',
   clr: 'You are hearing a solo or a bypassed EQ, which is only for comparing. Tap to hear the full system again.',
@@ -5576,8 +6062,8 @@ const TP = [
   ],
   [/peq\.\d+\.t$/, 'Peak acts around one frequency. A shelf raises or lowers everything below or above it. All pass changes only the phase.'],
   [/\.role$/, 'What this output drives. It sets its colour, its place in the car and the tweeter protection.'],
-  [/\.lx$/, 'Keeps the crossover the same as any other speaker, not only the left or right pair.'],
-  [/\.lq$/, 'Keeps the EQ the same as any other speaker, not only the left or right pair.'],
+  [/\.lx$/, 'This speaker takes the crossover of the one you choose, and from then on they change together.'],
+  [/\.lq$/, 'This speaker takes the EQ of the one you choose, and from then on they change together.'],
   [/comp\.th$/, 'Level above which the compressor starts to turn the sound down.'],
   [/comp\.ratio$/, 'How hard it turns down. At 4, a signal 4 dB over the threshold comes out 1 dB over.'],
   [/comp\.knee$/, 'How gradually the compression starts around the threshold.'],
@@ -5641,7 +6127,7 @@ const TG = {
 };
 const TF = {
   mon: 'Draws what the microphone measured behind the filters of the speaker, to see what the EQ has to correct.',
-  sum: 'Adds a line with all the shown speakers summed, phase included. A dip where two speakers overlap means they partly cancel there.',
+  sum: 'Adds a line with all the shown speakers summed: filters, levels and polarity. It takes the delays as making them arrive together at your ears, so changing a delay does not move it. A dip where two speakers overlap means their filters partly cancel there.',
   ph: 'Adds a graph with the phase of each speaker, from the filters and polarity.',
   mko: 'Lets you tap a graph to pin a frequency and read each curve at that point.',
   unu: 'Also shows inputs, Dirac channels and outputs with nothing connected.',
@@ -5724,7 +6210,7 @@ function tipFor(e) {
   if (a === 'pair') {
     const s = k.split('.').pop(),
       w = s === 'lx' ? 'crossover' : s === 'lq' ? 'EQ' : s === 'lh' ? 'high-pass' : 'low-pass';
-    return `Keeps the ${w} identical on both. Change one and the other follows. Turn it off to tune each side on its own.`;
+    return `This one takes the ${w} of the other, and from then on they change together. Turn it off to tune each side on its own.`;
   }
   if (a === 'gmove')
     return d.f === 'delay'
@@ -5744,7 +6230,7 @@ function tipFor(e) {
   if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
   if (a === 'rst')
     return {
-      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters protected from 3150 Hz.',
+      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters from 5 kHz.',
       a: 'The tune you used with the ODR speakers.',
       v: 'Every output muted and no filters. The safe way to start from nothing.',
       f: 'How the DSP ships: every output open with the full range. Dangerous for tweeters with the amplifiers on.',

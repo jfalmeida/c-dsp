@@ -17,7 +17,7 @@ const fresh = () => ({
   src: 0,
   dirac: true,
   cap: -10,
-  guard: 2000,
+  guard: 5000,
   tab: 'listen',
   ch: -1,
   sect: 'xo',
@@ -42,6 +42,7 @@ const fresh = () => ({
   mon: true,
   ts: [0, 0, 0, 0],
   sg: [0, 0, 0, 0],
+  own: [0, 0, 0, 0], // presets that were read from the DSP or changed in this browser
   hold: 10,
   host: '',
   hw: { ...HW },
@@ -104,7 +105,7 @@ const ask = (t, p, y, fn) => {
   $('#dp').textContent = p;
   $('#dy').textContent = y;
   ask2 = fn;
-  $('#dlg').showModal();
+  if (!$('#dlg').open) $('#dlg').showModal();
 };
 $('#dy').onclick = () => {
   const f = ask2;
@@ -114,7 +115,8 @@ $('#dy').onclick = () => {
 };
 $('#dn').onclick = () => $('#dlg').close();
 $('#dlg').onclose = () => {
-  if (ask2) {
+  // the event comes a moment later: by then another question may be open
+  if (ask2 && !$('#dlg').open) {
     ask2 = null;
     render();
   }
@@ -133,7 +135,7 @@ let up = false, // the bridge is there, and the DSP with it
 const live = () => up && ws?.readyState === 1;
 // Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
 const has = f => fly.some(x => x.b.some(f)) || q.some(f);
-const isW = u => ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
+const isW = u => !u.raw && ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
 function tx(u, quiet) {
   if (!quiet) {
     log.unshift((live() ? '→ ' : '· ') + bytes(u));
@@ -142,43 +144,65 @@ function tx(u, quiet) {
     if (l) l.textContent = log.join('\n');
   }
   if (!live()) return void u.cb?.(null);
+  if (bound(u)) u.p = S.p;
   // A newer value of the same thing takes the place of one that has not left yet
   const n = u[1] === 0x42 ? 2 : u[1] === 0x13 || u[1] === 0x30 ? 5 : 0;
-  if (n) q = q.filter(x => x[0] !== u[0] || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
+  if (n) q = q.filter(x => x[0] !== u[0] || x.p !== u.p || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
   q.push(u);
   pump();
 }
+// Writes that belong to one preset. The bridge makes them only if the DSP is still on that one: the knob may have changed it a moment ago
+const bound = u => u[1] === 0x13 || u[1] === 0x30 || u[1] === 0x19 || (u[1] === 4 && u[3] >= 0xc8 && u[3] <= 0xd7);
 function pump() {
-  while (live() && q.length && fly.length < 2) {
+  while (live() && q.length && (q[0].raw || fly.filter(x => !x.poll).length < 2)) {
+    if (q[0].raw) {
+      ws.send(q.shift());
+      continue;
+    }
     let n = 0,
-      w = 0;
-    while (n < q.length && n < 200 && (w += isW(q[n])) <= 40) n++;
+      w = 0,
+      p;
+    while (n < q.length && n < 200 && (w += isW(q[n])) <= 40) {
+      const u = q[n];
+      if (u.raw) break;
+      if (u.p !== undefined) {
+        if (p !== undefined && p !== u.p) break;
+        p = u.p;
+      }
+      n++;
+      if (u[1] === 0x25) break; // what comes after is for the new preset
+    }
     ship(q.splice(0, n));
   }
 }
-function ship(b) {
+function ship(b, poll) {
   seq = (seq + 1) & 65535;
   const n = seq,
-    m = new Uint8Array(3 + b.reduce((a, u) => a + u.length, 0));
-  m.set([252, n >> 8, n & 255]);
-  let i = 3;
+    m = new Uint8Array(4 + b.reduce((a, u) => a + u.length, 0));
+  m.set([252, n >> 8, n & 255, b.find(u => u.p !== undefined)?.p ?? 255]);
+  let i = 4;
   for (const u of b) {
     m.set(u, i);
     i += u.length;
   }
-  fly.push({ n, b, t: Date.now() });
+  fly.push({ n, b, poll, t: Date.now() });
   ws.send(m);
 }
 function parcel(u) {
   const n = (u[1] << 8) | u[2],
     x = fly[0];
   if (!x || x.n !== n) return;
-  let i = 3;
+  let i = 3,
+    other = false; // the DSP is on another preset, and these writes were not made
   while (x.b.length) {
     const f = x.b.shift(),
       l = u[i] || 0,
       a = l ? u.slice(i + 1, i + 1 + l) : null;
     i += 1 + l;
+    if (l === 1 && a[0] === 254) {
+      other = true;
+      continue;
+    }
     f.cb?.(a);
     if (a) rx(a);
     else if (f[1] === 8 && pl) repull(4);
@@ -191,6 +215,7 @@ function parcel(u) {
     missed = false;
     if (dev && okDsp()) pull();
   }
+  if (other && live()) ship([rd(0xffd8, 4)]);
   pump();
 }
 function rx(u) {
@@ -213,7 +238,8 @@ function rx(u) {
   if (u[1] === 5) {
     if (a === 0xffd8 && u[0] >= 8) {
       const p = u[4] & 3;
-      if (p !== S.p && Date.now() - pT > 700 && !has(x => x[1] === 0x25)) {
+      if (p !== S.p && !has(x => x[1] === 0x25)) {
+        leave();
         S.p = p;
         U = [];
         R = [];
@@ -228,7 +254,13 @@ function rx(u) {
         S.src = u[5];
         r = 1;
       }
-      if (cur === S.vol && !has(x => x[1] === 0x42)) cur = S.vol = -u[6] / 2;
+      if (!volF) {
+        cur = -u[6] / 2;
+        if (volT === null || volT === cur) {
+          S.vol = cur;
+          volT = null;
+        }
+      }
       if (!has(x => x[1] === 0x17)) S.mute = !!u[7];
       head();
     }
@@ -296,11 +328,15 @@ let bye = false,
 function connect() {
   clearTimeout(rt);
   rt = 0;
-  if (ON)
-    return fetch('me', { cache: 'no-store' }).then(
+  if (ON) {
+    // a request can hang for minutes when the network changes under it
+    const a = new AbortController(),
+      t = setTimeout(() => a.abort(), 8000);
+    return fetch('me', { cache: 'no-store', signal: a.signal }).finally(() => clearTimeout(t)).then(
       r => (r.ok ? open_('wss://' + location.host + '/ws') : r.status === 401 ? location.replace('signin') : again()),
       again,
     );
+  }
   open_(`ws://${S.host}/ws`);
 }
 function again() {
@@ -309,8 +345,46 @@ function again() {
   if (ON) wait = Math.min(10000, wait * 1.5);
   head();
 }
+// What happens when the link ends, whether the browser says so or this page gives it up: on a dead network the browser takes a minute to notice
+function closed(w, code) {
+  if (w !== ws) return;
+  clearInterval(beat);
+  clearTimeout(opening);
+  ws = null;
+  away = '';
+  const was = up || rt || lost;
+  try {
+    w.close();
+  } catch {}
+  if (up) ended();
+  if (bye) lost = bye = false;
+  else if (ON && code === 4001) return location.replace('signin');
+  else if (was && !asleep) again();
+  render();
+}
+let opening = 0,
+  asleep = false;
+// A page that nobody sees lets go of the DSP after a while, so that the USB can be closed, and comes back when it is looked at
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(nap);
+  if (document.hidden)
+    nap = setTimeout(() => {
+      if (!ws) return;
+      asleep = true;
+      closed(ws);
+    }, 30000);
+  else if (asleep) {
+    asleep = false;
+    connect();
+  }
+});
+let nap = 0;
 function open_(url) {
-  ws?.close();
+  if (ws) {
+    const o = ws;
+    ws = null;
+    o.close();
+  }
   let w;
   try {
     w = ws = new WebSocket(location.protocol === 'http:' ? url.replace('wss:', 'ws:') : url);
@@ -318,12 +392,15 @@ function open_(url) {
   } catch {
     return toast('Could not open the link. This preview blocks it; it works on the page served by the ESP32.');
   }
+  clearTimeout(opening);
+  opening = setTimeout(() => closed(w), 10000);
   w.onopen = () => {
+    clearTimeout(opening);
     lastIn = Date.now();
-    if (!ON) return begin();
+    if (!ON) return head();
     // The server drops who stays quiet, and this page drops a server that does not answer
     clearInterval(beat);
-    beat = setInterval(() => (Date.now() - lastIn > 15000 ? w.close() : w.readyState === 1 && w.send('ping')), 5000);
+    beat = setInterval(() => (Date.now() - lastIn > 15000 ? closed(w) : w.readyState === 1 && w.send('ping')), 5000);
   };
   w.onmessage = e => {
     if (w !== ws) return;
@@ -346,23 +423,14 @@ function open_(url) {
     else if (u[0] === 252) parcel(u);
     else if (u[0] === 254) echo(u.subarray(1));
     else if (u[0] === 253) noted(u.subarray(1));
+    else if (u[0] === 248) volume(u);
     else rx(u);
   };
-  w.onclose = e => {
-    if (w !== ws) return;
-    clearInterval(beat);
-    ws = null;
-    away = '';
-    const was = up || rt || lost;
-    if (up) ended();
-    if (bye) lost = bye = false;
-    else if (ON && e.code === 4001) return location.replace('signin');
-    else if (was) again();
-    render();
-  };
+  w.onclose = e => closed(w, e.code);
   w.onerror = () => lost || toast('No answer from the ESP32 at ' + S.host);
 }
-// The DSP is there: forget what was known of it and ask
+const hello = () => [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)];
+// The DSP is there (the bridge says so, FB): forget what was known of it and ask
 function begin() {
   up = true;
   lost = false;
@@ -383,8 +451,14 @@ function begin() {
   q = [];
   fly = [];
   missed = false;
-  cur = S.vol;
-  for (const f of [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)]) q.push(f);
+  hush = false;
+  after = null;
+  volF = 0;
+  volT = null;
+  lsM = [];
+  again_ = false;
+  S.lis = null; // a solo is there only if the bridge says so
+  q.push(...hello());
   pump();
   dts = [];
   stamped.clear();
@@ -415,13 +489,39 @@ function ended() {
   w.forEach(f => f.cb?.(null));
   if ($('#dlg').open) $('#dlg').close(); // a question asked before is not about what will be there after
   dev = frames(C());
+  volF = 0;
+  volT = null;
   S.vol = cur;
   save();
   render();
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  lost ? (ON && away !== 'dsp' ? 'The car is offline.' : 'The DSP is offline.') : live() && ro ? 'This bench only reads. Start it with --write.' : '';
+  lost
+    ? ON && away !== 'dsp'
+      ? 'The car is offline.'
+      : 'The DSP is offline.'
+    : !live()
+      ? ''
+      : ro
+        ? 'This bench only reads. Start it with --write.'
+        : !dev && !gl
+          ? 'Still reading the preset from the DSP.'
+          : '';
+// The preset is about to change under this page: what is open belongs to the old one
+function leave() {
+  if (uns) toast(`The preset was changed outside the app. The last changes to preset ${S.p + 1} were not saved in the DSP.`);
+  if ($('#dlg').open) $('#dlg').close();
+  dr = null;
+  needR = false;
+  clearTimeout(cmT);
+  clearTimeout(sq);
+  clearTimeout(stT);
+  pend = uns = false;
+  after = null;
+  $('#view').dataset.of = -1; // a field being typed in does not count any more (see the change event)
+  document.activeElement?.closest?.('#view') && document.activeElement.blur();
+}
 // Solo and EQ bypass are listening states: they reach the DSP but never the preset or the .xml
 function heard() {
   if (!nq.size) return C();
@@ -483,7 +583,9 @@ function toSave() {
   const s = JSON.stringify([f, n]);
   if (s !== svS) {
     svS = s;
-    note('sav', { p: S.p, f, u: n });
+    // in the same line as the writes: it must not arrive before the ones it talks about
+    q.push(Object.assign(Uint8Array.from([253, ...new TextEncoder().encode(JSON.stringify({ k: 'sav', v: { p: S.p, f, u: n } }))]), { raw: true }));
+    pump();
   }
 }
 function pendF(m) {
@@ -690,7 +792,7 @@ function pull(n = 0, qt = false, bg = false) {
     if (!bg) gl = false;
     dev = null;
   }
-  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg };
+  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg, e: edits };
   for (let o = 0; o < pl.need; o += 59) tx(fr(8, o ? 129 : 1, Math.min(59, pl.need - o)), true);
   tx(fr(8, 2, 59), true);
   head();
@@ -737,8 +839,15 @@ function pulled(u) {
   const by = new Map();
   for (let i = 3; i + 2 < pl.need; i += 3) by.set((pl.b[i + 1] << 8) | pl.b[i + 2], pl.b[i] > 127);
   const w = pl.w,
-    qt = pl.qt;
+    qt = pl.qt,
+    e = pl.e;
   pl = null;
+  if (qt && (e !== edits || pend || has(isW))) {
+    // something was changed here while this was being read: it is already old
+    clearTimeout(rpT);
+    rpT = setTimeout(() => pl || !dev || pull(0, true), 400);
+    return;
+  }
   got(w, by, qt);
 }
 // w and by are what the flash holds for this preset
@@ -763,25 +872,36 @@ function got(w, by, qt) {
       mine = true;
     } else diff = sig(c) !== sig(old);
   }
-  if (diff && !qt) {
-    U.push([S.p, JSON.stringify(old)]);
-    if (U.length > 60) U.shift();
-    R = [];
+  // Undo can bring back the copy of this browser, if it ever had one: a new browser starts with example tunings
+  const keepOld = diff && !qt && S.own[S.p];
+  if (keepOld) {
+    undoable(S.p, JSON.stringify(old), JSON.stringify(c));
     last = {};
   }
+  // A new browser has example tunings: the name of the example is not the name of what the DSP has
+  if (diff && !S.own[S.p] && !c.mt) c.name = 'Preset ' + (S.p + 1);
+  S.own[S.p] = 1;
+  // Speakers do not move when the preset changes: one where nobody said what is on each output takes the types and names of another
+  const typed = S.cfg.find(x => x !== old && x.outs.some(o => o.role !== 'none'));
+  if (typed && c.outs.every(o => o.role === 'none'))
+    c.outs.forEach((o, i) => {
+      o.role = typed.outs[i].role;
+      if (/^Output\d+$/.test(o.name)) o.name = typed.outs[i].name;
+    });
   S.cfg[S.p] = c;
   fla = mine ? rb.fl : frames(c);
   if (!qt) {
-    const L = S.lis && S.lis[0] === S.p ? S.lis : null;
+    const L = lisB && S.lis && S.lis[0] === S.p ? S.lis : null;
     so = new Set(L ? L[1] : []);
     nq = new Set(L ? L[2] : []);
   }
-  // The working memory cannot be read. It is taken to hold what the pages last put there; where that is in doubt, it is written again
+  // The working memory cannot be read. The bridge saves what was only playing before it lets a page read the flash, so the two are the same but for a
+  // solo or a "no EQ", which it tells (note lis)
   if (qt) dev = frames(eff());
   else if (mine) {
     dev = frames(eff());
     for (const [k, u] of frames(C())) if (!isB(k) && !sameF(fla.get(k), u)) dev.set(k, fla.get(k));
-  } else dev = rb ? rb.f : lisB ? frames(eff()) : frames(C());
+  } else dev = frames(eff());
   if (gl) {
     gl = false;
     if ($('#dlg').open) $('#dlg').close();
@@ -800,17 +920,45 @@ function got(w, by, qt) {
   }
   base();
   save();
+  if (again_) {
+    again_ = false;
+    clearTimeout(rpT);
+    rpT = setTimeout(() => pl || !dev || pull(0, true), 100);
+  }
   if (!qt)
     toast(
-      diff ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
+      keepOld ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
     );
   if (!qt) render();
   else if (diff) softR();
+  if (qt) return;
+  // Copy over another preset: it is written now that the DSP is on it
+  const x = after;
+  after = null;
+  if (x && x.p === S.p) {
+    change('copy', () => (S.cfg[S.p] = x.c));
+    toast(`Copied to preset ${S.p + 1}, which is the one in use now.`);
+  }
+  if (hush) {
+    hush = false;
+    const t = risky(C()),
+      on = () => {
+        S.mute = false;
+        tx(fr(0x17, 0));
+        head();
+      };
+    if (t) ask(`Check ${t.name} in this preset`, `${why(t)} With no series capacitor, that can burn a tweeter. The sound is muted.`, 'Play anyway', on);
+    else on();
+  }
 }
-let eq = [],
+let after = null, // {p, c}: what to write in a preset once the DSP has changed to it
+  hush = false; // muted for a change to a preset that this browser has not seen: it plays when its tweeters are known to be safe
+let again_ = false, // read once more when the reading under way ends
+  eq = [],
   eT = 0,
   needR = false,
-  lsS = '';
+  lsS = '',
+  lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
 function said() {
   if (!live() || !dev) return;
@@ -818,6 +966,7 @@ function said() {
     s = JSON.stringify(v);
   if (s === lsS) return;
   lsS = s;
+  lsM.push(s);
   note('lis', v);
 }
 function noted(u) {
@@ -855,6 +1004,7 @@ function noted(u) {
     const p = +k[1],
       c = S.cfg[p];
     if (!Array.isArray(v.o) || !Array.isArray(v.i)) return;
+    meta(); // a name changed here a moment ago is newer than this
     mR[p] = v.t || 0;
     if ((v.t || 0) >= (c.mt || 0)) {
       setMeta(c, v);
@@ -867,7 +1017,10 @@ function noted(u) {
     return;
   }
   if (k !== 'lis' || !Array.isArray(v) || !Array.isArray(v[1]) || !Array.isArray(v[2])) return;
-  lsS = JSON.stringify(v);
+  const s = JSON.stringify(v);
+  if (lsM[0] === s) lsM.shift();
+  if (lsM.length) return; // a newer one of mine is on its way, and it will be the last word
+  lsS = s;
   if (v[0] !== S.p) return;
   const on = v[1].length || v[2].length;
   if (!dev) {
@@ -887,10 +1040,15 @@ function noted(u) {
     if (live() && dev && !pend) sync0();
   }, 500);
 }
-// Do not redraw under a field being typed in or a point being dragged: do it when that ends
+// Do not redraw under a finger, a field being typed in or a point being dragged: a button that is replaced between press and release does nothing.
+// It is done when that ends
+let ptr = false;
+document.addEventListener('pointerdown', () => (ptr = true), true);
+for (const x of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(x, () => (ptr = false), true);
+const later = () => (ptr ? (needR = true) : render());
 function softR() {
   const e = document.activeElement;
-  if (dr || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
+  if (dr || ptr || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
     needR = true;
   else {
     needR = false;
@@ -909,7 +1067,21 @@ function echo1(f) {
     return;
   }
   if (c === 0x13 || c === 0x30 || c === 0x19) {
-    eq.push(f.slice());
+    // Reading the preset just now: what was read may be older than this
+    if (!dev) return void (again_ = true);
+    // The bridge does things in order. If a write of mine to the same place has no answer yet, it comes after this one and wins
+    const at = u => u[1] === c && u[3] === f[3] && u[4] === f[4],
+      mine = [...fly.flatMap(x => x.b), ...q].filter(at);
+    if (c === 0x19 ? mine.length : mine.some(u => !(u[2] & 0x40)) && mine.some(u => !(u[2] & 0x20))) return;
+    f = f.slice();
+    if (c !== 0x19 && mine.some(u => !(u[2] & 0x40))) {
+      if (f[2] & 0x20) return;
+      f = flg(f, 0xc0);
+    } else if (c !== 0x19 && mine.length) {
+      if (f[2] & 0x40) return;
+      f = flg(f, 0xa0);
+    }
+    eq.push(f);
     clearTimeout(eT);
     eT = setTimeout(echoed, 30);
     return;
@@ -1027,7 +1199,7 @@ function autoD() {
     dfT = w;
     return void dread();
   }
-  if (prT !== k + p && (!meaP() || oldM()) && location.protocol === 'http:' && location.host === S.host) {
+  if (prT !== k + p && (!meaP() || oldM()) && !ON && location.protocol === 'http:' && location.host === S.host) {
     prT = k + p;
     fetch('dirac?' + new URLSearchParams({ n: dses[p].n, t: dses[p].t }))
       .then(r => (r.ok ? r.arrayBuffer().then(b => [b, +r.headers.get('X-Saved') || 0]) : null))
@@ -1157,17 +1329,41 @@ function sendAll() {
     },
   );
 }
-const sv = () => tx(fr(0x42, Math.round(-2 * cur), subByte(S.sub)));
+// Volume. The page tells the bridge from where to where (F8, from, to), and the bridge goes up in small steps. If the volume is not where the page
+// thinks, the knob has just moved it: nothing is done, and the answer (F8, 0, volume) puts the page right. volT: where it is going, volF: answers to come
+let volT = null,
+  volF = 0;
+const half = v => Math.round(-2 * v);
 function setVol(v) {
+  const from = S.vol;
   S.vol = clamp(Math.round(v * 2) / 2, -72, S.cap);
+  if (live() && S.vol !== from) {
+    volT = S.vol;
+    volF++;
+    ws.send(Uint8Array.from([248, half(from), half(S.vol)]));
+  }
   save();
   head();
 }
-// Up in small steps, and only when the DSP has taken the one before: a slow link makes it slower, never a jump. Down at once
+function volume(u) {
+  const v = u[2] === 255 ? cur : -u[2] / 2;
+  if (volF) volF--;
+  if (u[1]) {
+    if (!volF) S.vol = volT = v; // the bridge may have a limit of its own
+  } else {
+    volF = 0;
+    volT = null;
+    S.vol = cur = v;
+  }
+  save();
+  head();
+}
+// The subwoofer level goes with the volume in one command: FF asks the bridge to leave the volume as it is
+const sv = () => tx(fr(0x42, live() ? 255 : half(cur), subByte(S.sub)));
+// Simulation: the same slow way up
 setInterval(() => {
-  if (!S || cur === S.vol || (cur < S.vol && has(x => x[1] === 0x42))) return;
+  if (!S || live() || cur === S.vol) return;
   cur = cur < S.vol ? Math.min(S.vol, cur + 1.5) : S.vol;
-  sv();
   head();
 }, 90);
 // Editing
@@ -1177,7 +1373,22 @@ const get = (o, p) => p.split('.').reduce((a, k) => a[k], o),
       l = k.pop();
     k.reduce((a, x) => a[x], o)[l] = v;
   };
-const risky = c => c.outs.find(o => o.role === 'tw' && o.on && (o.hp.by || o.hp.raw || o.hp.f < S.guard));
+// Protection of the tweeters. A tweeter that plays needs a high-pass at S.guard or above, of 12 dB per octave or more; pasted coefficients are measured.
+// The speakers are the same in every preset, so an output with no type here has the type it has in another one
+const roleOf = (c, i) => (c.outs[i].role !== 'none' ? c.outs[i].role : (S.cfg.map(x => x.outs[i].role).find(x => x !== 'none') ?? 'none'));
+function cover(c, i) {
+  const o = c.outs[i],
+    h = o.hp;
+  if (!o.on || roleOf(c, i) !== 'tw') return Infinity;
+  if (h.by) return 0;
+  if (h.raw) return db(mag(h.raw, S.guard / 2)) < -9 && db(mag(h.raw, S.guard / 4)) < -20 ? Infinity : 1;
+  return h.t === 'BW_1' ? h.f / 10 : h.f >= S.guard ? Infinity : h.f;
+}
+const why = o =>
+  `It ${o.hp.by ? 'has no high-pass' : o.hp.raw ? 'has a high-pass of its own that lets too much bass through' : `has its high-pass at ${hz(o.hp.f)}, ${XT[o.hp.t]}`}. The limit is ${hz(S.guard)} and 12 dB per octave (Setup, Limits).`;
+const risky = c => c.outs.find((o, i) => cover(c, i) < Infinity);
+// The first tweeter that would be less protected in b than it is in a
+const worse = (a, b) => b.outs.find((o, i) => cover(b, i) < Infinity && cover(b, i) < cover(a, i) - 1e-9);
 const lim = {
   gain: [-72, 12],
   delay: [0, 960],
@@ -1194,11 +1405,11 @@ const lim = {
 function mark(p) {
   const t = Date.now();
   if (!(last.p === p && t - last.t < 900)) {
-    U.push([S.p, JSON.stringify(C())]);
-    if (U.length > 60) U.shift();
-    R = [];
+    const c = JSON.stringify(C());
+    undoable(S.p, c, c);
   }
   last = { p, t };
+  S.own[S.p] = 1;
 }
 const mate = p => {
   const c = C();
@@ -1214,7 +1425,7 @@ const mate = p => {
   }
   return '';
 };
-const guardMsg = () => `The high-pass would be off, custom or below ${hz(S.guard)}. That can burn a tweeter with no series capacitor.`;
+const guardMsg = o => `The high-pass of ${o ? o.name : 'a tweeter'} would be off, below ${hz(S.guard)}, or weaker than 12 dB per octave. That can burn a tweeter with no series capacitor.`;
 function set(p, v, ok) {
   const k = p.split('.').pop(),
     c = C(),
@@ -1224,16 +1435,20 @@ function set(p, v, ok) {
     if (lim[k]) v = clamp(v, ...lim[k]);
   }
   if (v === old) return;
-  if (!ok) {
-    const t = clone(c);
-    put(t, p, v);
-    if (risky(t) && !risky(c))
-      return ask('Tweeter unprotected', guardMsg(), 'Change anyway', () => {
-        set(p, v, 1);
-        render();
-      });
-  }
+  const t = clone(c);
+  apply(t, p, v);
+  const w = !ok && worse(c, t);
+  if (w)
+    return ask('Tweeter unprotected', guardMsg(w), 'Change anyway', () => {
+      set(p, v, 1);
+      render();
+    });
   mark(p);
+  S.cfg[S.p] = t;
+  done();
+}
+// One change, with what it brings: the linked channel gets the same
+function apply(c, p, v) {
   const ps = [p, mate(p)].filter(Boolean),
     L = /^(outs|ins)\.(\d+)\.(lq|lx|lh|ll)$/.exec(p);
   if (L) {
@@ -1247,7 +1462,7 @@ function set(p, v, ok) {
     if (v >= 0) {
       A[v][f] = i;
       const cp = { lq: ['peq'], lx: ['hp', 'lp'], lh: ['hp'], ll: ['lp'] }[f];
-      cp.forEach(x => (A[v][x] = clone(A[i][x])));
+      cp.forEach(x => (A[i][x] = clone(A[v][x]))); // "same as" means what it says: this one takes what the other has
     }
   } else
     for (const x of ps) {
@@ -1257,9 +1472,11 @@ function set(p, v, ok) {
         delete o.raw;
       }
     }
-  done();
 }
-function done() {
+let edits = 0;
+function done(old) {
+  edits++;
+  if (!old && U.length) U[U.length - 1][2] = JSON.stringify(C());
   base();
   save();
   sync();
@@ -1272,15 +1489,51 @@ function change(k, fn) {
   done();
   render();
 }
+// The same, asking first if it leaves a tweeter with less protection
+function guarded(k, fn, yes, then) {
+  const t = clone(C());
+  fn(t);
+  const w = worse(C(), t),
+    go = () => {
+      change(k, () => (S.cfg[S.p] = t));
+      then?.();
+    };
+  w ? ask('Tweeter unprotected', guardMsg(w), yes, go) : go();
+}
+// Undo takes back what this page changed, and leaves what other pages did meanwhile. Each step keeps the preset before and after
+const undoable = (p, a, b) => {
+  U.push([p, a, b]);
+  if (U.length > 60) U.shift();
+  R = [];
+};
+function back(now, from, to) {
+  if (JSON.stringify(from) === JSON.stringify(to)) return now;
+  const box = x => x && typeof x === 'object';
+  if (![now, from, to].every(box) || Array.isArray(from) !== Array.isArray(to) || (Array.isArray(from) && (from.length !== to.length || now.length !== to.length)))
+    return clone(to ?? null) ?? undefined;
+  const o = Array.isArray(now) ? [...now] : { ...now };
+  for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    const v = back(now[k], from[k], to[k]);
+    if (v === undefined) delete o[k];
+    else o[k] = v;
+  }
+  return o;
+}
 function hist(A, B) {
-  const x = A.pop();
+  const x = A[A.length - 1];
   if (!x) return;
-  B.push([x[0], JSON.stringify(S.cfg[x[0]])]);
-  S.p = x[0];
-  S.cfg[x[0]] = JSON.parse(x[1]);
-  last = {};
-  done();
-  render();
+  const c = x[0] === S.p ? back(C(), JSON.parse(x[2]), JSON.parse(x[1])) : JSON.parse(x[1]),
+    go = () => {
+      A.pop();
+      B.push([x[0], x[2], x[1]]);
+      S.p = x[0];
+      S.cfg[S.p] = c;
+      last = {};
+      done(true);
+      render();
+    },
+    t = worse(C(), c);
+  t ? ask('Tweeter unprotected', guardMsg(t), 'Undo anyway', go) : go();
 }
 // Controls
 const pid = p => 'c-' + p.replace(/\W/g, '-');

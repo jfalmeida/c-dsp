@@ -22,7 +22,7 @@ const tabs = (k, o) =>
 const pick = (k, o, l) =>
   `<div class="pick" role="group" aria-label="${l}">${o.map(([v, t]) => `<button data-a="go" data-k="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`;
 const rng = (id, v, a, b, l) =>
-  `<input type="range" id="${id}" min="${a}" max="${b}" step=".5" value="${v}" style="--p:${clamp(((v - a) / (b - a)) * 100, 0, 100)}%" aria-label="${l}">`;
+  `<span class="trk"><input type="range" id="${id}" min="${a}" max="${b}" step=".5" value="${v}" style="--p:${clamp(((v - a) / (b - a)) * 100, 0, 100)}%" aria-label="${l}"></span>`;
 const flag = (k, t) => swt(S[k], t, `data-a="flag" data-k="${k}"`);
 const lk = (p, l, A) => {
   const i = +p.split('.')[1],
@@ -34,11 +34,11 @@ const others = (id, l, k) =>
   `<div class="f"><label for="${id}">${l}</label><select id="${id}" data-copy="${k}"><option value="">Choose a speaker</option>${C()
     .outs.map((y, j) => (j === S.ch ? '' : `<option value="${j}">${esc(y.name)}</option>`))
     .join('')}</select></div>`;
-const bqb = (p, B, n, id = 'bq') =>
-  `<div class="f"><label for="${id}">Coefficients for miniDSP at 48 kHz, up to ${n} biquad${n > 1 ? 's' : ''}</label><textarea id="${id}" spellcheck="false">${showBq(B)}</textarea><button class="b" data-a="bq" data-k="${p}" data-n="${n}">Apply coefficients</button></div>`;
+const bqb = (p, B, n, id = 'bq', w = '') =>
+  `<div class="f"><label for="${id}">${w ? `${w} coefficients` : 'Coefficients'} for miniDSP at 48 kHz, up to ${n} biquad${n > 1 ? 's' : ''}</label><textarea id="${id}" spellcheck="false">${showBq(B)}</textarea><button class="b" data-a="bq" data-k="${p}" data-n="${n}">Apply coefficients</button></div>`;
 const xf = (p, t, extra = '') => {
   const x = get(C(), p);
-  return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', XT)}</div>${extra}</div>`;
+  return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', p.startsWith('ins') ? XI : XT)}</div>${extra}</div>`;
 };
 const fst = f => (f.by ? 'Off' : f.raw ? 'Custom' : hs(f.f)),
   inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn),
@@ -123,10 +123,15 @@ ${KIND.flatMap(([r, , s]) =>
   }),
 ).join('')}</svg>`;
 }
+// What plays in the DSP now, whoever put it there
+const warn = () => {
+  const o = risky(C());
+  return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
+};
 const V = {
   listen() {
     const c = C();
-    return `<div id="ls"><section class="ctl"><div class="big" id="bv"></div><div class="fad"><button data-a="vol" data-d="-1" aria-label="Volume down 1 dB">−</button>${rng('vol', S.vol, -60, S.cap, 'Volume')}<button data-a="vol" data-d="1" aria-label="Volume up 1 dB">+</button></div><p class="note">Stops at ${nf(S.cap)} dB, the limit you set.</p>
+    return `<div id="ls"><section class="ctl"><div class="big" id="bv"></div><div class="fad"><button data-a="vol" data-d="-1" aria-label="Volume down 1 dB">−</button>${rng('vol', S.vol, -60, S.cap, 'Volume')}<button data-a="vol" data-d="1" aria-label="Volume up 1 dB">+</button></div><p class="note">Stops at ${nf(S.cap)} dB, the limit you set.${live() || lost ? '' : ' <strong>This is a simulation: nothing is sent to the DSP, and the glow is made up.</strong>'}</p>${warn()}
 <div class="row sp sub"><h2>Subwoofer</h2><strong id="sv"></strong></div><div class="fad s"><button data-a="sub" data-d="-1" aria-label="Subwoofer down 1 dB">−</button>${rng('sub', S.sub, -24, 12, 'Subwoofer level')}<button data-a="sub" data-d="1" aria-label="Subwoofer up 1 dB">+</button></div>
 <div class="pre">${S.cfg.map((x, i) => `<button data-a="preset" data-i="${i}" aria-pressed="${i === S.p}"><b>${i + 1}</b>${esc(x.name)}</button>`).join('')}</div><div>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div></section><section class="stage">${car()}<p class="note">Glow shows what each speaker is playing. Tap one to tune it.</p></section></div>`;
   },
@@ -149,9 +154,9 @@ const V = {
       if (i < 0) return '<div class="cell"></div>';
       const o = c.outs[i],
         p = 'outs.' + i;
-      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
+      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" min="0" max="1000" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
     };
-    return `<div class="row sp"><h1>All speakers</h1><div class="row opt">${flag('sum', 'Sum')}${flag('ph', 'Phase')}${flag('mko', 'Markers')}${pick(
+    return `<div class="row sp"><h1>All speakers<small class="pn">Preset ${S.p + 1}, ${esc(c.name)}</small></h1><div class="row opt">${flag('sum', 'Sum')}${flag('ph', 'Phase')}${flag('mko', 'Markers')}${pick(
       'side',
       [
         ['L', 'Left'],
@@ -159,7 +164,7 @@ const V = {
         ['A', 'Both'],
       ],
       'Side shown',
-    )}</div></div><svg class="ch" id="cc" role="img" aria-label="Filter curves of every speaker"></svg>${S.ph ? '<h3>Phase, degrees</h3><svg class="ch lo" id="cp" role="img" aria-label="Phase curves"></svg>' : ''}${S.mko ? `<div class="row"><span class="note">Tap the graph to add or remove a marker.</span>${S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div>` : ''}<div class="scx"><table id="mkv"></table></div>
+    )}</div></div>${warn()}<svg class="ch" id="cc" role="img" aria-label="Filter curves of every speaker"></svg>${S.ph ? '<h3>Phase, degrees</h3><svg class="ch lo" id="cp" role="img" aria-label="Phase curves"></svg>' : ''}${S.mko ? `<div class="row"><span class="note">Tap the graph to add or remove a marker.</span>${S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div>` : ''}<div class="scx"><table id="mkv"></table></div>
 <div class="row sp bar">${tabs('tb', [
       ['lev', 'Levels'],
       ['tim', 'Timing'],
@@ -190,7 +195,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
     )
       .map(
         ([r, n]) =>
-          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${cell(P[r][0])}${cell(P[r][1])}<div class="tg">${
+          `<div class="tr" style="--c:${col(r)}"><h3>${n}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
             S.dist && T
               ? ''
               : mv(
@@ -270,7 +275,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     return `<button class="t more" data-a="flag" data-k="more" aria-expanded="${S.more}">${S.more ? 'Fewer options' : 'More options'}</button>${S.more ? `<div class="mor">${h}<div class="f"><span class="lb">On the graph</span>${flag('mko', 'Markers')}${S.mko && S.mk.length ? '<button class="t" data-a="mclr">Clear markers</button>' : ''}</div></div>` : ''}`;
   },
   e_xo(o, p) {
-    return `<div class="two">${xf(p + '.hp', 'High-pass')}${xf(p + '.lp', 'Low-pass')}</div>${this.more(`${others('cpx', 'Copy this crossover once to', 'xo')}${lk(p + '.lx', 'Keep the same crossover as', C().outs)}${bqb(p + '.hp', xo(o.hp, true, 4), 4)}${bqb(p + '.lp', xo(o.lp, false, 4), 4, 'bq2')}`)}`;
+    return `<div class="two">${xf(p + '.hp', 'High-pass')}${xf(p + '.lp', 'Low-pass')}</div>${this.more(`${others('cpx', 'Copy this crossover once to', 'xo')}${lk(p + '.lx', 'Same crossover as', C().outs)}${bqb(p + '.hp', xo(o.hp, true, 4), 4, 'bq', 'High-pass')}${bqb(p + '.lp', xo(o.lp, false, 4), 4, 'bq2', 'Low-pass')}`)}`;
   },
   e_eq(o, p) {
     const b = S.band,
@@ -287,7 +292,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       )
       .join(
         '',
-      )}${o.peq.some((y, j) => !used(o, j) && S.nb !== j) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Keep the same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
+      )}${o.peq.some((y, j) => !used(o, j) && S.nb !== j) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
   },
   e_lev(o, p) {
     return `<div class="flds">${num(p + '.gain', 'Level', 0.5, 'dB')}${S.unit === 'cm' ? num(p + '.delay', 'Delay as distance', 1, 'cm', 1, 34.3 / 48) : num(p + '.delay', 'Delay', 1, 'ms', 2, 1 / 48)}${sel(p + '.role', 'Speaker type', ROLES)}</div><div class="row">${tog(p + '.inv', 'Inverted polarity')}<span class="note">${S.unit === 'cm' ? nf(o.delay / 48, 2) + ' ms' : nf((o.delay / 48) * 34.3) + ' cm of air'}</span><button class="t" data-a="unit">Show in ${S.unit === 'cm' ? 'ms' : 'cm'}</button></div>`;
@@ -375,7 +380,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -387,7 +392,7 @@ ${sec(
     .map(i => `<button class="b" data-a="cp" data-i="${i}">${i + 1}, ${esc(S.cfg[i].name)}</button>`)
     .join(
       '',
-    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 3150 Hz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
+    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 5 kHz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
 )}
 ${sec(
   'Speakers',
@@ -523,25 +528,32 @@ function head() {
     b.innerHTML = S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
     const r = $('#vol');
-    if (!r.matches(':active')) r.value = S.vol;
+    if (bar?.id !== 'vol') r.value = S.vol;
     r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
     $('#sv').textContent = (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
     const s = $('#sub');
-    if (!s.matches(':active')) s.value = S.sub;
+    if (bar?.id !== 'sub') s.value = S.sub;
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
   }
 }
 function render() {
   const m = $('#view'),
     t = m.scrollTop,
-    f = document.activeElement?.id;
+    e = document.activeElement,
+    d = { ...e?.dataset },
+    // what has the focus, to give it back: by id, or by what the button does
+    f = e?.id ? e.id !== 'ps' && '#' + e.id : e?.matches?.('#view button,#view [role=button],#nav button') && e.tagName + Object.entries(d).filter(([k]) => !/^(g|n|tip)$/.test(k)).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+  // A field that is open here is about to disappear: what is half typed in it is not a value yet
+  m.dataset.of = -1;
+  if (m.contains(e) && /^(INPUT|TEXTAREA)$/.test(e.tagName)) e.blur();
   $('#nav').innerHTML = NAV.map(
     ([k, l, d]) =>
       `<button data-a="go" data-k="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>${l}</button>`,
   ).join('');
   m.innerHTML = V[S.tab]();
+  m.dataset.of = S.p;
   m.scrollTop = t;
-  if (f && f !== 'ps') document.getElementById(f)?.focus({ preventScroll: true });
+  if (f) $(f)?.focus({ preventScroll: true });
   head();
   draw();
 }
@@ -611,18 +623,17 @@ function chart(id, lo, hi, step, cs, nodes, xs) {
     l =>
       (g += `<text x="${clamp(l[0], L + 24, w - 40)}" y="${clamp(l[1] - 8, T + 12, h - B - 6)}" text-anchor="middle" style="fill:${l[3]};font-weight:600">${esc(l[2])}</text>`),
   );
-  const nd = g.length;
-  (nodes || []).forEach(
-    n =>
-      (g += `<g data-n="${n.i}" style="cursor:grab" opacity="${n.off ? 0.4 : 1}"><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="22" fill="transparent"/><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="13" fill="${n.s ? 'var(--on)' : 'var(--pan)'}" stroke="var(--on)" stroke-width="2.5"/><text x="${x(n.f)}" y="${y(clamp(n.g, lo, hi)) + 5}" text-anchor="middle" style="fill:${n.s ? 'var(--onx)' : 'var(--ink)'};font-weight:600"></text></g>`),
-  );
   (xs || []).forEach(([k, X]) => {
     const q = x(clamp(X.f, 20, 20000)),
       d = k === 'hp' ? -1 : 1,
       t = clamp(q + (d < 0 ? -74 : 0), L, w - Z - 74);
-    g += `<g data-x="${k}" class="xh"><line x1="${q}" x2="${q}" y1="${T}" y2="${h - B}"/><rect x="${t}" y="${h - B - 34}" width="74" height="34"/><rect x="${q - 24}" y="${T}" width="48" height="${h - B - T}" class="hit"/><text x="${t + 37}" y="${h - B - 12}" text-anchor="middle">${k === 'hp' ? 'HP' : 'LP'} ${hs(X.f)}</text></g>`;
+    g += `<g ${S.sect === 'xo' ? `data-x="${k}" class="xh"` : 'data-a="go" data-k="sect" data-v="xo" class="xh no"'}><line x1="${q}" x2="${q}" y1="${T}" y2="${h - B}"/><rect x="${t}" y="${h - B - 34}" width="74" height="34"/>${S.sect === 'xo' ? `<rect x="${q - 24}" y="${T}" width="48" height="${h - B - T}" class="hit"/>` : ''}<text x="${t + 37}" y="${h - B - 12}" text-anchor="middle">${k === 'hp' ? 'HP' : 'LP'} ${hs(X.f)}</text></g>`;
   });
-  s.innerHTML = g + (xs ? '' : '');
+  (nodes || []).forEach(
+    n =>
+      (g += `<g data-n="${n.i}" style="cursor:grab" opacity="${n.off ? 0.4 : 1}"><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="22" fill="transparent"/><circle cx="${x(n.f)}" cy="${y(clamp(n.g, lo, hi))}" r="13" fill="${n.s ? 'var(--on)' : 'var(--pan)'}" stroke="var(--on)" stroke-width="2.5"/><text x="${x(n.f)}" y="${y(clamp(n.g, lo, hi)) + 5}" text-anchor="middle" style="fill:${n.s ? 'var(--onx)' : 'var(--ink)'};font-weight:600"></text></g>`),
+  );
+  s.innerHTML = g;
 }
 // Filter of the input that feeds an output: the high-pass of an input, or its low-pass when it comes through the bass sum. With several sources, the loudest
 function inS(c, n) {
@@ -656,7 +667,8 @@ function draw() {
       if (!fed(i)) return;
       const q = S.side === 'A' ? -1 : S.side === 'R' ? 1 : 0;
       if (o.role !== 'sub' && q >= 0 && sd(o, i) !== q) return;
-      const z = cplx(e, i);
+      const z = cplx(e, i),
+        zs = S.side === 'A' ? cplx(e, i, true) : z;
       if (!z) return;
       const f = path(e, i),
         ph = q => {
@@ -664,7 +676,7 @@ function draw() {
           return (Math.atan2(b, a) * 180) / Math.PI;
         },
         R2 = S.side === 'A' && sd(o, i) === 1 && o.role !== 'sub';
-      Z.push(z);
+      Z.push(zs);
       K.push({
         f,
         c: col(o.role),

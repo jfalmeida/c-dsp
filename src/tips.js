@@ -10,7 +10,7 @@ const spkTip = i => {
 };
 const TA = {
   seed: 'Opens the Dirac page, where this channel is drawn: measured, filter and expected result.',
-  undo: 'Takes back the last change to this preset.',
+  undo: 'Takes back the last change made in this browser to this preset. What other pages changed stays.',
   redo: 'Puts back the change you just undid.',
   mute: 'Silences every output of the DSP. Tap again to bring the sound back.',
   clr: 'You are hearing a solo or a bypassed EQ, which is only for comparing. Tap to hear the full system again.',
@@ -78,8 +78,8 @@ const TP = [
   ],
   [/peq\.\d+\.t$/, 'Peak acts around one frequency. A shelf raises or lowers everything below or above it. All pass changes only the phase.'],
   [/\.role$/, 'What this output drives. It sets its colour, its place in the car and the tweeter protection.'],
-  [/\.lx$/, 'Keeps the crossover the same as any other speaker, not only the left or right pair.'],
-  [/\.lq$/, 'Keeps the EQ the same as any other speaker, not only the left or right pair.'],
+  [/\.lx$/, 'This speaker takes the crossover of the one you choose, and from then on they change together.'],
+  [/\.lq$/, 'This speaker takes the EQ of the one you choose, and from then on they change together.'],
   [/comp\.th$/, 'Level above which the compressor starts to turn the sound down.'],
   [/comp\.ratio$/, 'How hard it turns down. At 4, a signal 4 dB over the threshold comes out 1 dB over.'],
   [/comp\.knee$/, 'How gradually the compression starts around the threshold.'],
@@ -143,7 +143,7 @@ const TG = {
 };
 const TF = {
   mon: 'Draws what the microphone measured behind the filters of the speaker, to see what the EQ has to correct.',
-  sum: 'Adds a line with all the shown speakers summed, phase included. A dip where two speakers overlap means they partly cancel there.',
+  sum: 'Adds a line with all the shown speakers summed: filters, levels and polarity. It takes the delays as making them arrive together at your ears, so changing a delay does not move it. A dip where two speakers overlap means their filters partly cancel there.',
   ph: 'Adds a graph with the phase of each speaker, from the filters and polarity.',
   mko: 'Lets you tap a graph to pin a frequency and read each curve at that point.',
   unu: 'Also shows inputs, Dirac channels and outputs with nothing connected.',
@@ -226,7 +226,7 @@ function tipFor(e) {
   if (a === 'pair') {
     const s = k.split('.').pop(),
       w = s === 'lx' ? 'crossover' : s === 'lq' ? 'EQ' : s === 'lh' ? 'high-pass' : 'low-pass';
-    return `Keeps the ${w} identical on both. Change one and the other follows. Turn it off to tune each side on its own.`;
+    return `This one takes the ${w} of the other, and from then on they change together. Turn it off to tune each side on its own.`;
   }
   if (a === 'gmove')
     return d.f === 'delay'
@@ -246,7 +246,7 @@ function tipFor(e) {
   if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
   if (a === 'rst')
     return {
-      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters protected from 3150 Hz.',
+      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters from 5 kHz.',
       a: 'The tune you used with the ODR speakers.',
       v: 'Every output muted and no filters. The safe way to start from nothing.',
       f: 'How the DSP ships: every output open with the full range. Dangerous for tweeters with the amplifiers on.',

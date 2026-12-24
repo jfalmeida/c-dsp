@@ -9,7 +9,7 @@ function tunned(u) {
   } catch {
     return;
   }
-  // Online: whether the car has the DSP. On the local network the page only gets in when it does
+  // Whether the bridge has the DSP
   if ('dsp' in m) {
     ro = !!m.ro;
     if (up) ended();
@@ -17,7 +17,6 @@ function tunned(u) {
     return m.dsp ? begin() : head();
   }
   if (!('on' in m)) return;
-  ro = !!m.ro;
   tn = m;
   tnE = m.err || '';
   if (tnE)
@@ -36,18 +35,18 @@ const tunTx = o => {
     b = new Uint8Array(j.length + 1);
   b[0] = 0xfb;
   b.set(j, 1);
-  if (live()) ws.send(b);
+  if (ws?.readyState === 1) ws.send(b);
 };
 function tunV(sec) {
   if (ON)
     return sec(
       'Online access',
       'This page came through the server on the internet.',
-      '<p class="note">The address and the password are changed in the app opened on the local network.</p>',
+      '<p class="note">The address and the password are changed in the app opened on the local network. A new password signs out every browser.</p><div class="row"><button class="b" data-a="out" data-tip="This browser will need the password again.">Sign out of this browser</button></div>',
     );
   const on = tn && (tn.on || tnO);
-  let b = '<p class="note">Connect to the DSP on the local network to set this.</p>';
-  if (live() && tn)
+  let b = '<p class="note">Connect on the local network to set this.</p>';
+  if (tn)
     b = `<div class="pick">${[
       ['', 'Local only', 'Only devices on the same network open the app.'],
       ['1', 'Local and online', 'The app also opens from the internet, with a password. The local address keeps working.'],
@@ -55,7 +54,7 @@ function tunV(sec) {
       .map(([v, t, h]) => `<button data-a="tun" data-v="${v}" data-tip="${h}" aria-pressed="${!!on === !!v}">${t}</button>`)
       .join(
         '',
-      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again in 15 minutes.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
+      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again by itself.', other: 'Another device with the same password is online in place of this one. This one comes back when it leaves.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
   return sec(
     'Online access',
     'Opens the app from any network, through a server on the internet. The browser in the Tesla needs this, because it refuses local addresses.',

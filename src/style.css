@@ -100,7 +100,7 @@ nav,
 }
 .rs {
   width: auto !important;
-  height: 36px !important;
+  height: 44px !important;
   padding: 0 8px !important;
   font-size: 15px !important;
   color: var(--dim);
@@ -463,7 +463,7 @@ header {
 [data-tab="listen"] .ic {
   display: none;
 }
-[data-tab="setup"] .ic {
+[data-tab="x"] .ic {
   display: none;
 }
 nav {
@@ -665,6 +665,16 @@ input[type="range"] {
 .fad.s input {
   --h: 56px;
 }
+/* the bar is moved by actions.js, so that a swipe to scroll does not change it */
+.trk {
+  display: block;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.trk input {
+  display: block;
+  pointer-events: none;
+}
 input[type="range"]::-webkit-slider-runnable-track {
   height: var(--h);
   background: linear-gradient(var(--ink), var(--ink)) 0 / var(--p, 50%) 100% no-repeat var(--field);
@@ -825,9 +835,15 @@ svg.ch text {
   font-size: 14px;
   fill: var(--dim);
 }
-#ec [data-n],
-#ec [data-x] {
+#ec [data-n] {
   touch-action: none;
+}
+#ec [data-x] {
+  touch-action: pan-y;
+}
+.xh.no {
+  cursor: pointer;
+  opacity: 0.55;
 }
 .xh {
   cursor: ew-resize;
@@ -1144,7 +1160,8 @@ svg.ch text {
 #toast {
   position: fixed;
   left: 50%;
-  top: 76px;
+  bottom: 22px;
+  pointer-events: none;
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--bg);
@@ -1466,7 +1483,7 @@ dialog p {
     display: none;
   }
   .tbl .cell .num {
-    grid-template-columns: 30px minmax(0, 1fr) 30px;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
   }
   .tbl .num input {
     padding-left: 0;
@@ -1575,5 +1592,70 @@ dialog p {
   }
   .tunf button {
     justify-self: start;
+  }
+}
+/* one subwoofer has no left or right */
+.cell.mid1 {
+  grid-column: 2 / 4;
+}
+/* a phone lying down */
+@media (max-height: 520px) and (min-width: 761px) {
+  nav {
+    overflow-y: auto;
+  }
+  nav button {
+    min-height: 58px;
+    font-size: 13px;
+    gap: 1px;
+  }
+  nav svg {
+    width: 24px;
+  }
+}
+@media (max-width: 760px) {
+  #toast {
+    bottom: 86px;
+  }
+}
+/* a tweeter without protection */
+.wrn {
+  border-left: 4px solid var(--red);
+  padding: 2px 0 2px 12px;
+  max-width: 80ch;
+  font-size: 16px;
+}
+.wrn .t {
+  display: inline;
+}
+.pn {
+  display: none;
+}
+.tabs button {
+  min-width: 44px;
+}
+#st {
+  flex: none;
+}
+#hv {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .pn {
+    display: block;
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--dim);
+    margin-top: 4px;
+  }
+  /* what is being listened to, and Mute, fit; the rest of the header waits */
+  header:has(#lst:not([hidden])) :is(.ic, .hvol) {
+    display: none;
+  }
+}
+@media (max-height: 520px) and (min-width: 761px) {
+  #tn .stage svg.car {
+    height: 330px !important;
+    max-height: none !important;
+    flex: none;
   }
 }

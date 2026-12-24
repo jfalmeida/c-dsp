@@ -33,11 +33,11 @@ async def main():
   print('== real, with a stand-in for the helper')
   got=[]
   async def helper(r,w):
-    from dsp_lab import Fake;d=Fake()
+    from dsp_lab import Fake;d=Fake();await d.open(None)
     while True:
       x=await r.read(200)
       if not x:break
-      fs,bad,_=split_frames(x);assert len(fs)==1 and not bad,(len(fs),x.hex());got.append(fs[0]);y=await d.request(fs[0]);w.write(y or b'\1');await w.drain()
+      fs,bad,_=split_frames(x);assert len(fs)==1 and not bad,(len(fs),x.hex());got.append(fs[0]);y=await d.request(fs[0]);w.write(y[:max(1,y[0])] if y else b'\1');await w.drain()
   srv=await asyncio.start_server(helper,'127.0.0.1',5333)
   for a in((),('--write',)):
     got.clear();p=await asyncio.to_thread(subprocess.Popen,[sys.executable,'-u','dsp_lab.py','real','--no-browser','--helper','/bin/true',*a],stdout=open('tests/out/out.txt','w'),stderr=subprocess.STDOUT)

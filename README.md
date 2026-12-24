@@ -10,7 +10,7 @@ December 2026:
 
 - The app works against a simulated DSP (`dsp_lab.py`), with several pages open at once.
 - **Nothing has been tested on a real C-DSP yet.** The protocol comes from reading the official plugin (v1.14) and the firmware (2.11).
-- Online access, for a car whose browser refuses local addresses, is a first step: the bench reaches a small server on Cloudflare and a test page measures the delay. The app itself does not run through it yet.
+- Online access, for a car whose browser refuses local addresses, works against the local Cloudflare simulator. It has not run on the real one yet.
 - The ESP32 firmware that will sit between the browser and the USB port of the DSP is not written.
 
 ## What is here
@@ -41,7 +41,7 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 
 ## How the app talks to the DSP
 
-- One USB HID frame per binary WebSocket message, to `ws://<host>/ws`.
+- USB HID frames over a WebSocket at `/ws`, many in one message, answered in one message. Each message says which preset it is for, and the bridge does not write to another one.
 - On connect and on each preset change, the app reads the stored preset from the DSP and rebuilds frequencies, Q and gains from the filter coefficients.
 - A change is heard at once and saved to the DSP memory after a few seconds without changes (Setup, Saving).
 - The bridge passes each write on to the other pages, so every open page follows.
@@ -60,7 +60,7 @@ The local address always works. To open it from other networks too:
 1. In the Cloudflare dashboard: Workers & Pages, Create application, Import a repository, this one (or your copy). There is nothing to fill in.
 2. In the app, on the local network: Setup, Online access. Type the address you got and choose a password.
 
-Do the second right after the first: the server takes the password of the first bridge that connects. For now that address opens a test of the link, and pages from the internet can only read.
+Do the second right after the first: the server takes the password of the first bridge that connects. That address has the app, and `/test` measures the link.
 
 ## Build
 
@@ -73,7 +73,7 @@ This writes `index.html` and `tests/test.html`.
 
 ## Tests
 
-Build first, because `tests/test.html` comes from the build. Then run them from the repository root, for example `python3 tests/t_hold.py` or `node tests/dec.js`. They need Python with Playwright (Chromium) and Node. The bench tests need `factory.xml`, and `dec.js` and `fn.py` also need `tune.xml` (any tuning saved by the official plugin), both beside `dsp_lab.py`.
+Build first, because `tests/test.html` comes from the build. Then run them from the repository root, for example `python3 tests/t_hold.py` or `node tests/dec.js`. They need Python with Playwright (Chromium) and Node. The bench tests need `factory.xml`, and `dec.js` and `fn.py` also need `tune.xml` (any tuning saved by the official plugin), both beside `dsp_lab.py`. `t_review.py` has one check per fault found in the review of December 2026. `t_online.py` needs `wrangler` (set `WRANGLER` to its path).
 
 ## Fonts
 
