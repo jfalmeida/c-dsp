@@ -62,7 +62,7 @@ Coluna "Plugin": **sim** = visto nas capturas ou documentado; **não** = não us
 | 0x19 | Escrita de bypass de filtro | sim | Já usamos |
 | 0x1F | Põe uma flag de modo (global -0x7fec) | não | Desconhecido; sem efeito visível |
 | 0x20 | Envia uma mensagem no barramento CAN da placa (id 0x201, até 8 bytes) | não visto | Não. Provavelmente para o comando com fios |
-| 0x24 | Arruma a flash antes de receber um programa novo do SHARC | sim (upgrade) | **Não enviar** |
+| 0x24 | Compara o tamanho das secções do preset com o que o SHARC pede e, se mudou, arruma a flash. A ponte oficial também o envia ao ligar e desligar o filtro do Dirac | sim (upgrade e Dirac) | **Não enviar** |
 | 0x25 | Trocar de preset (resposta 02 AB) | sim | Já usamos |
 | 0x26 | Ler o preset ativo | não visto | Já temos: a app lê `FFD8` em contínuo e segue o comando com fios e o IV em cerca de 1 s |
 | 0x27 | Flag (-0x7efc) que agenda recarregar no loop | interno | Não |
@@ -72,20 +72,20 @@ Coluna "Plugin": **sim** = visto nas capturas ou documentado; **não** = não us
 | 0x34 | Entrada digital (TOSLINK/SPDIF) | sim | Já usamos |
 | 0x35 | Aprender comando IR | sim | Já usamos |
 | 0x37 | Ler os 12 bytes dos botões IV aprendidos | sim | Só para mostrar quais estão aprendidos |
-| 0x38 | Consultar posição em flash de um endereço | não | Diagnóstico |
-| 0x39 | Tamanho e endereço do filtro FIR (Dirac) de um canal. Só no DL | sim (Dirac) | Não |
+| 0x38 | Posição em flash de um endereço, para o preset em uso | não | **Sim**: a app usa-o para ler os filtros do Dirac |
+| 0x39 | Tamanho e endereço do FIR e dos biquads (Dirac) de um canal. Só no DL. O primeiro byte da resposta diz 4, mas os dados úteis vão até ao byte 9 | sim (Dirac) | **Sim**, para ler os filtros |
 | 0x3A | Gravar o filtro FIR (Dirac) de um canal. Só no DL | sim (Dirac) | Não |
 | 0x3B | Verificar os parâmetros na flash | interno | Não |
 | 0x3C | Escrever na flash, endereço de 24 bits | sim | Não |
-| 0x3D | Ler a flash, endereço de 24 bits (configuração do Dirac em `0xC0000`) | sim | Talvez: mostrar os nomes das zonas e dos canais do Dirac |
+| 0x3D | Ler a flash, endereço de 24 bits (configuração do Dirac em `0xC0000`) | sim | **Sim**, para ler os filtros do Dirac |
 | 0x3E | Interno | interno | Não |
 | 0x3F | **Dirac on/off** (espera 300 ms) | sim | Já usamos |
 | 0x40 | Estado da licença | sim (arranque) | Não |
 | 0x41 | Põe global -0x7f00 e aplica | interno | Não |
 | 0x42 | **Volume geral e do sub** | sim | Já usamos |
-| 0x43 | Envia dados ao SHARC. Só no DL, por identificar | — | Não |
-| 0x44 | Ler um pino de entrada (PORTE, bit 2). Só no DL, por identificar | — | Não |
-| 0x45 | Leitura/op no SHARC | interno | Não |
+| 0x43 | **Toca o sinal de teste do Dirac num canal.** O varrimento é gerado no DSP. Só no DL | sim (Dirac) | Não |
+| 0x44 | Diz se o sinal de teste ainda está a tocar. A ponte pergunta de 10 em 10 ms. Só no DL | sim (Dirac) | Não |
+| 0x45 | Para o sinal de teste (`03 45`) e controla o ruído de teste (`0B 45`) | sim (Dirac) | Não |
 | 0x46 | Leitura de 35 bytes, por identificar | — | Não |
 | 0x49 | Por identificar; apaga e escreve flash | — | **Não enviar** |
 
@@ -177,11 +177,41 @@ Lido no `minidsp_dirac` e no código do plugin a 24/12/2026.
 - Abrir o Dirac Live sozinho não arranca a ponte, logo não há nada na rede para ele encontrar.
 - Deve bastar arrancar a ponte à mão, com o DSP ligado e o plugin fechado, e abrir o Dirac Live a seguir. Por testar.
 
+### Ler o filtro que o Dirac aplica
+
+1. `03 39 [canal]`: bytes 2 e 3 = número de coeficientes do FIR (até 640), 4 e 5 = endereço, 6 e 7 = número de biquads (até 30), 8 e 9 = endereço. Byte alto primeiro.
+2. `04 38 [end. alto] [end. baixo]`: bytes 4 a 6 = posição em flash, para o preset em uso.
+3. `06 3D [posição, 3 bytes] [n]`: dados a partir do byte 5.
+
+Os valores são float32, byte baixo primeiro. Cada biquad é `b0 b1 b2 -a1 -a2`, como nos outros filtros; os que não são usados ficam a zero. A app faz a conta com o FIR e os biquads em série, o que falta confirmar no DSP real: nas frequências corrigidas, a soma da medição com o filtro deve cair perto da curva-alvo.
+
+O auxiliar oficial (`MiniDsp`, porta 5333) corta a resposta do `39` nos 4 bytes que ela diz ter, por isso **isto não funciona com o `dsp_lab.py real`**. Precisa de quem leia os 64 bytes inteiros do USB: o ESP32, ou o browser por WebHID.
+
+## O USB ligado pode prender o DSP
+
+Lido no firmware 2.11 (funções em 0x9D01AC44, 0x9D01AD9C, 0x9D01AEE4, 0x9D01BC54, 0x9D01BD98, 0x9D01BF48 e 0x9D0225B4). Por provar no DSP real.
+
+- Com o USB ligado, o DSP envia avisos sem ninguém pedir quando mudam o volume, o mute, a fonte ou o preset, por exemplo pelo botão com fios ou pelo comando.
+- Antes e depois de cada aviso, o firmware fica num ciclo à espera que o computador o leia. **Não há limite de tempo nem watchdog** (`FWDTEN = 0`, e nada o liga). Se ninguém ler, o microcontrolador para ali: o botão, o comando e o USB deixam de responder. O som deve continuar, porque o SHARC é outro chip.
+- O firmware só considera o USB desligado quando o barramento fica suspenso, ou seja, quando o computador deixa de dar sinal.
+- O estado perigoso é, portanto, **ligado mas sem ninguém a ler**. Ligado e a ler continuamente é o que o plugin oficial faz. Desligado também é seguro.
+- Não encontrei mais nada no firmware que dependa de haver USB ligado (nem o som, nem a gravação, nem o desligar com o carro).
+
+## Dirac Live por rede
+
+- A ponte `minidsp_dirac` só fala com o DSP por USB. Tem código de rede, mas nenhuma chamada o usa para chegar ao DSP.
+- O sinal de teste é gerado no DSP com um comando, e a ponte espera pelas respostas sem limite de tempo. Os atrasos do Wi-Fi não deviam estragar a medição.
+- **Caminho possível:** um segundo ESP32-S3 ligado ao Mac por USB, a apresentar-se como o C-DSP, e a passar os relatórios de 64 bytes por Wi-Fi ao ESP32 do carro. O plugin e o Dirac não notam diferença. O ESP32 do carro é o único dono do USB, por isso pode intercalar as leituras das páginas; as escritas das páginas ficam bloqueadas nesse modo.
+- No macOS, criar um aparelho USB virtual por software exige uma autorização da Apple (`com.apple.developer.hid.virtual.device`), por isso não serve.
+- Pôr o ESP32 a falar diretamente a língua do Dirac Live obrigaria a refazer a ponte oficial, incluindo a licença. Fora de questão.
+- **Sem programar nada:** um cabo USB até 5 m da mala ao habitáculo, ou um comutador USB 2 para 1. O Mac tem de estar no carro de qualquer forma, por causa do microfone.
+
 ## Comandos a evitar
 
 - **`11` e `24`**: substituem o programa do SHARC. Um envio a meio deixa o DSP sem programa válido.
 - **`3A`, `3C`, `06`, `49`**: escrevem diretamente na flash.
 - **`01`, `02`, `20`**: falam com outros chips e com o barramento da placa.
+- **`43`**: toca um varrimento nas colunas.
 - **`03`**: reinicia o DSP e corta o som.
 
 ## Limites desta análise

@@ -1,6 +1,6 @@
 """Dirac: the session saved in each preset, and a Dirac Live project behind the filters. The project here is made up."""
 # Run from the repository root: python3 tests/t_dirac.py
-import os, sys, struct, subprocess, asyncio, math, tempfile, json, glob
+import os, sys, struct, subprocess, asyncio, math, cmath, tempfile, json, glob
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); OUT = os.path.join(HERE, 'out'); os.makedirs(OUT, exist_ok=True)
 U = lambda n: struct.pack('>I', n)
@@ -45,6 +45,23 @@ async def main():
             ok('levels', await t(P[0], 'S.mea.c[2].filter((v,i)=>MF[i]>250&&MF[i]<2500).every(v=>Math.abs(v+310)<2)'))
             ok('every control has a description', await t(P[0], "[...document.querySelectorAll(TS)].filter(e=>e.getClientRects().length&&!e.disabled&&!tipFor(e)).length") == 0)
             ok('the other page has it', 'Projeto é' in await P[1].inner_text('#view'))
+            # the filters, read back from the DSP: against the same filters worked out here
+            await P[0].click('[data-a=dread]'); await P[0].wait_for_function("document.querySelectorAll('#dc path').length>2", timeout=30000)
+            V = await t(P[0], 'dfl[S.p]'); f = [20 * 1000 ** (i / 120) for i in range(121)]; worst = 0
+            sys.path.insert(0, ROOT); from dsp_lab import peak
+            for c in range(8):
+                if not V['v'][c]: continue
+                for k, x in enumerate(f):
+                    z = cmath.exp(-2j * math.pi * x / 48000); h = 1 + .1 * z ** 24
+                    for q in (peak(60 * 2 ** c, -6, 2), peak(180 * 2 ** min(c, 6), 3, 2)): h *= (q[0] + q[1] * z + q[2] * z * z) / (1 - q[3] * z - q[4] * z * z)
+                    worst = max(worst, abs(20 * math.log10(abs(h)) - V['v'][c][k]))
+            print('     channels', sum(1 for x in V['v'] if x), 'worst difference %.5f dB' % worst, 'gain', V['g'], 'delay', V['d'])
+            ok('filters read back', worst < .02 and V['g'][1] == -.5 and V['d'][1] == 12)
+            s = await P[0].inner_text('#view'); ok('says that session and project differ', 'may mix two sessions' in s)
+            await P[0].click('[data-a=dch][data-i="2"]'); await P[0].evaluate("document.querySelector('.ses').scrollIntoView({block:'start'})"); await asyncio.sleep(.3); await P[0].screenshot(path=os.path.join(OUT, 'dirac_view0.png'))
+            await P[1].click('[data-a=dread]'); await P[1].wait_for_function("document.querySelectorAll('#dc path').length>2", timeout=30000); await P[1].evaluate("document.querySelector('.ses').scrollIntoView({block:'start'})"); await asyncio.sleep(.3); await P[1].screenshot(path=os.path.join(OUT, 'dirac_view1.png'))
+            ok('every control has a description, Dirac view', await t(P[0], "[...document.querySelectorAll(TS)].filter(e=>e.getClientRects().length&&!e.disabled&&!tipFor(e)).length") == 0)
+            await t(P[0], "(S.tab='signal',S.nd=['d',1],render(),1)"); ok('gain and delay in Signal', 'set this channel to −0.5 dB and 0.25 ms' in await P[0].inner_text('#insp')); await P[0].click('[data-a=seed]'); await asyncio.sleep(.3); ok('and from there to the graph', await t(P[0], "S.tab+S.dch+!!$('#dc')") == 'setup1true')
             n = await t(P[0], 'C().mx[2].findIndex(x=>x.on)')
             for i, x in enumerate(P):
                 await t(x, 'A.ch({i:%d})' % n); await asyncio.sleep(.3); await x.screenshot(path=os.path.join(OUT, 'dirac%d.png' % i))
@@ -57,7 +74,7 @@ async def main():
             await P[1].click('[data-a=nomea]'); await asyncio.sleep(.5)
             ok('removed in every page', not await t(P[0], 'S.mea.c') and not await t(y, 'S.mea.c'))
             log = sorted(glob.glob(os.path.join(ROOT, 'logs', '*.jsonl')))[-1]
-            W = [e['tx'] for e in map(json.loads, open(log)) if e['who'] == 'app' and e['tx'] and int(e['tx'][2:4], 16) not in (5, 8, 0x14, 0x31)]
+            W = [e['tx'] for e in map(json.loads, open(log)) if e['who'] == 'app' and e['tx'] and int(e['tx'][2:4], 16) not in (5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d)]
             ok('nothing written to the DSP', not W); print('    writes', W[:5])
             print('errors', er)
     finally:

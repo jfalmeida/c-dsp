@@ -155,3 +155,7 @@ function dproj(ab){const u=new Uint8Array(ab),d=new DataView(ab),n=u.length,bad=
  const c=Array(8).fill(null);S.forEach((A,k)=>{const o=D[k];if(A&&o>=0&&o<8)c[o]=Array.from({length:MN},(_,j)=>Math.round(100*Math.log10(A.reduce((s,B)=>s+B[j],0)/A.length+1e-30)))});if(c.every(x=>!x))throw bad();
  let name='';try{name=str(4)}catch{}return{n:name.slice(0,40),p:pos.size,c}}
 const okMea=v=>!!v&&Array.isArray(v.c)&&v.c.length===8&&v.c.some(x=>x)&&v.c.every(x=>x===null||Array.isArray(x)&&x.length===MN&&x.every(Number.isFinite));
+// What a Dirac filter does to the level, in dB at the MF frequencies: the FIR, and after it the biquads (b0 b1 b2 -a1 -a2). Biquads left at zero are not in use
+function dresp(fir,iir){const U=iir.filter(c=>c.some(x=>x));return MF.map(f=>{const w=2*Math.PI*f/FS,c=Math.cos(w),s=-Math.sin(w);let x=1,y=0,re=0,im=0;for(const h of fir){re+=h*x;im+=h*y;const t=x*c-y*s;y=x*s+y*c;x=t}return 10*Math.log10(U.reduce((p,q)=>p*H(q,f),re*re+im*im)+1e-30)})}
+const lerpF=(V,f)=>{const x=Math.min(MN-1,Math.max(0,Math.log(f/20)/Math.log(1000)*(MN-1))),i=Math.min(MN-2,Math.floor(x));return V[i]+(V[i+1]-V[i])*(x-i)};
+const medOf=(V,B)=>{const a=V.filter((_,i)=>B[i]).sort((x,y)=>x-y);return a.length?a[a.length>>1]:0};

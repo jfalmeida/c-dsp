@@ -294,7 +294,30 @@ pre=r(pre,"for(let p=0;p<4;p++)if(mR[p]===undefined||(S.cfg[p].mt||0)>mR[p])pub(
 pre=r(pre," if(/^m[0-3]$/.test(k)){"," if(k==='mea'){meaR=true;if((v.t||0)<(S.mea?.t||0))note('mea',S.mea);else if((v.t||0)>(S.mea?.t||0)&&(v.c===undefined||okMea(v))){S.mea=v;save();softR()}return}\n if(/^m[0-3]$/.test(k)){")
 post=r(post,"let turn=0,tk=0;setInterval(()=>{if(!S)return;","let turn=0,tk=0;setInterval(()=>{if(!S)return;if(dsQ.length&&live()&&dev&&!pl&&!q.length&&okDsp())tx(rd(dsQ.shift(),59),true);")
 post=r(post,"savenow(){","nomea(){S.mea={t:Date.now()};note('mea',S.mea);save();render()},savenow(){")
-post=r(post,"if(t.id==='fx'&&t.files[0])","if(t.id==='fd'&&t.files[0]){const f=t.files[0];toast('Reading the project.');return f.arrayBuffer().then(b=>{S.mea={t:Date.now(),s:f.lastModified||0,...dproj(b)};S.mon=true;note('mea',S.mea);save();render();toast('Measurements opened. They are behind the filters of each speaker, on the Tune page.')}).catch(x=>{render();toast(x.message)})}\n if(t.id==='fx'&&t.files[0])")
+post=r(post,"if(t.id==='fx'&&t.files[0])","if(t.id==='fd'&&t.files[0]){const f=t.files[0];toast('Reading the project.');return f.arrayBuffer().then(b=>{S.mea={t:Date.now(),s:f.lastModified||0,...dproj(b)};S.mon=true;note('mea',S.mea);save();render();toast('Measurements opened. They are drawn here, and behind the filters of each speaker on the Tune page.')}).catch(x=>{render();toast(x.message)})}\n if(t.id==='fx'&&t.files[0])")
+# The filters Dirac Live left in the DSP, read back: 39 says where the FIR and the biquads of a channel are, 38 turns an address into a place in the flash, 3D reads it
+pre=r(pre,"let dses=[],dsN=[],dsB=[],dsQ=[],meaR=false;","let dses=[],dsN=[],dsB=[],dsQ=[],meaR=false,dfl=[],dfP=-1,dfE='',wt=null;")
+pre=r(pre,"const isW=u=>![5,8,0x14,0x31].includes(u[1])","const isW=u=>![5,8,0x14,0x31,0x38,0x39,0x3d].includes(u[1])")
+pre=r(pre," if(u[1]===8)pulled(u);"," if(wt?.m(u)){const w=wt;wt=null;w.r(u)}\n if(u[1]===8)pulled(u);")
+pre=r(pre,"function golive(){if($('#dlg').open)return;sendAll()}","""async function rq(f,m){for(let k=0;k<4;k++){if(!live())break;const u=await new Promise(r=>{const w=wt={m,r};tx(f,true);setTimeout(()=>{if(wt===w){wt=null;r(null)}},900)});if(u)return u}throw Error('The DSP did not answer. Try again.')}
+async function dread(){if(dfP>=0||!live())return;const p=S.p,D=[0,1,2,3,4,5,6,7].filter(d=>C().mx[d].some(x=>x.on)),R={v:Array(8).fill(null),g:Array(8).fill(null),d:Array(8).fill(null)};let n=0,all=D.length*62;dfP=0;dfE='';softR();
+ const at=a=>rq(fr(0x38,a>>8,a&255),u=>u[1]===0x38&&u[2]===a>>8&&u[3]===(a&255)).then(u=>u[4]<<16|u[5]<<8|u[6]);
+ const get4=async(a,k)=>{const s=await at(a);if(k>1&&await at(a+k-1)!==s+4*(k-1))throw Error('The filters are not where this app expects them.');const b=new Uint8Array(4*k);for(let o=0;o<4*k;o+=56){if(S.p!==p)throw Error('Stopped, because the preset changed.');const x=s+o,c=Math.min(56,4*k-o),u=await rq(fr(0x3d,x>>16&255,x>>8&255,x&255,c),u=>u[1]===0x3d&&(u[2]<<16|u[3]<<8|u[4])===x&&u.length>=5+c);b.set(u.subarray(5,5+c),o);const P=Math.min(99,Math.round(100*++n/all));if(P!==dfP){dfP=P;const e=$('[data-a=dread]');if(e)e.textContent=`Reading ${P}%`}}return new DataView(b.buffer)};
+ try{for(const d of D){const u=await rq(fr(0x39,d),u=>u[1]===0x39);if(u.length<10)throw Error('Not possible through the test bench: the helper of the official plugin cuts this answer short. It needs the ESP32.');
+   const h=i=>u[i]<<8|u[i+1],nt=h(2),af=h(4),ni=h(6),ai=h(8);if(!nt||nt>4096||ni>64)throw Error('The DSP gave sizes that make no sense, so nothing is shown.');
+   const F=await get4(af,nt),fir=Array.from({length:nt},(_,i)=>F.getFloat32(4*i,true)),I=ni?await get4(ai,5*ni):null,iir=Array.from({length:ni},(_,i)=>[0,1,2,3,4].map(k=>I.getFloat32(20*i+4*k,true)));
+   if([...fir,...iir.flat()].some(x=>!(Math.abs(x)<1e4)))throw Error('What the DSP gave does not look like a filter, so nothing is shown.');
+   R.v[d]=fir.some(x=>x)?dresp(fir,iir):null;const g=(await get4(1979+833*d,1)).getFloat32(0,true),t=(await get4(1982+833*d,1)).getInt32(0,true);if(Math.abs(g)<100&&t>=0&&t<48000){R.g[d]=g;R.d[d]=t}}
+  if(R.v.every(x=>!x))dfE='No filter found in this preset.';else dfl[p]=R}catch(x){dfE=x.message}dfP=-1;softR()}
+function golive(){if($('#dlg').open)return;sendAll()}""")
+pre=r(pre,"ws.onopen=()=>{dses=[];","ws.onopen=()=>{dfl=[];dfE='';dses=[];")
+pre=r(pre,"comp:false,mea:null,","comp:false,mea:null,dch:0,")
+post=r(post,"nomea(){","dch(d){S.dch=+d.i;save();render()},dread(){dread()},seed(d){S.dch=+d.i;S.tab='setup';save();render();document.querySelector('.ses,#dc,label[for=fd]')?.scrollIntoView({block:'start'})},nomea(){")
+
+# Changes still to be saved, and what takes out a solo, are told to the bridge as well, ready to send: it uses them when the last page goes
+pre=r(pre,"function pendF(m){","let svS='[[],[]]';function toSave(){const f=[],n=[],x=(u,b)=>bytes(flg(u,b)).replace(/ /g,'');if(dev&&fla)for(const[k,u]of frames(C()))if(!isB(k)){if(uns&&!sameF(fla.get(k),u))f.push(x(u,0xc0));if((so.size||nq.size)&&!sameF(dev.get(k),u))n.push(x(u,0xa0))}const s=JSON.stringify([f,n]);if(s!==svS){svS=s;note('sav',{p:S.p,f,u:n})}}\nfunction pendF(m){")
+pre=r(pre,"if(uns)cmT=setTimeout(commit,Math.max(.2,S.hold)*1000+(own?0:800+1500*Math.random()));head()}","if(uns)cmT=setTimeout(commit,Math.max(.2,S.hold)*1000+(own?0:800+1500*Math.random()));if(own)toSave();head()}")
+pre=r(pre," uns=false;if(n&&direct!==true)stamp();keep();"," uns=false;if(n)toSave();if(n&&direct!==true)stamp();keep();")
 ui=pre+v+post+open('tips.js').read()
 import base64
 FF=''

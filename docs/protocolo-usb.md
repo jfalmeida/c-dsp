@@ -122,6 +122,19 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
   - `set`: definições comuns, hoje só `hold` (segundos de espera antes de gravar).
   - `m0` a `m3`, uma por preset: nome do preset; por entrada, nome e ligações de par; por saída, nome, tipo de altifalante, distância, ligações de par e a frequência/Q das bandas de EQ a 0 dB. Leva a hora da edição; ganha a mais recente.
   - `mea`: a média das medições de um projeto do Dirac Live, por canal. Tem cerca de 4,5 kB: a ponte tem de aceitar mensagens WebSocket desse tamanho. Ganha a mais recente.
+  - `sav`: tramas prontas a enviar quando a última página sair. `f` = o que toca e ainda não está na flash (`C0`); `u` = o que desfaz um solo ou um "sem EQ" (`A0`); `p` = preset.
+
+## Ligação USB a pedido (requisitos para o ESP32; feito e testado no `dsp_lab.py` com DSP falso, 24/12/2026)
+Pedido do João: USB ligado só enquanto há páginas abertas. O firmware do DSP dá uma boa razão para isso (ver "O USB ligado pode prender o DSP" em `analise-firmware.md`).
+1. **Ligar com a primeira página.** Só aceitar o WebSocket depois de o DSP estar pronto. As páginas seguintes usam a mesma ligação.
+2. **Enquanto está ligado, ler sempre.** Ter sempre uma leitura pendente no endpoint `0x81`, mesmo sem nada pedido. Nunca ficar ligado sem ler.
+3. **Dar por perdido quem não responde.** Um telemóvel que se afasta não se despede. Ping de 5 em 5 s, e fora ao fim de 15 s sem resposta. Se o Wi-Fi cair, não há páginas.
+4. **Esperar 10 s depois da última página**, para um recarregar da página não desligar nada.
+5. **Antes de desligar, acabar o trabalho:** se o preset em uso for o da nota `sav`, enviar as tramas `u`, depois as `f`, e se houve `f` escrever um carimbo novo. Apagar as notas `sav` e `lis`.
+6. **Desligar mesmo:** cortar a porta USB (`usb_host_lib_set_root_port_power(false)` no ESP-IDF), para o DSP ver o barramento suspenso. Parar de ler e deixar a porta viva é o pior caso.
+7. Passar às páginas os relatórios inteiros, de 64 bytes: a resposta do `39` traz dados para lá do tamanho que anuncia.
+
+Desligar por software não separa as massas: o cabo continua a ligar o ESP32 ao DSP. Se aparecer ruído de alternador, alimentar o ESP32 do mesmo ponto do DSP ou pôr um isolador USB (Full Speed).
 
 ## Gravação com atraso (24/12/2026, app e `dsp_lab.py`; por provar no DSP real)
 - Cada alteração vai logo para o DSP com `A0` (só a tocar). Quando passam `hold` segundos sem alterações (10 por omissão, editável em Setup > Saving, 0 a 600), a app grava de uma vez com `C0` o que mudou em relação à flash, e escreve o carimbo. Com `hold` = 0 usa `80`, como o plugin.
