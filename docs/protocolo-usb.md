@@ -126,7 +126,7 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
 
 ## Ligação USB a pedido (requisitos para o ESP32; feito e testado no `dsp_lab.py` com DSP falso, 24/12/2026)
 Pedido do João: USB ligado só enquanto há páginas abertas. O firmware do DSP dá uma boa razão para isso (ver "O USB ligado pode prender o DSP" em `analise-firmware.md`).
-1. **Ligar com a primeira página.** Só aceitar o WebSocket depois de o DSP estar pronto. As páginas seguintes usam a mesma ligação.
+1. **Ligar com a primeira página.** Aceitar sempre o WebSocket e dizer se o DSP está lá (`FB {"dsp":…}`). O que uma página pedir antes de estar é deitado fora, sem fila. As páginas seguintes usam a mesma ligação.
 2. **Enquanto está ligado, ler sempre.** Ter sempre uma leitura pendente no endpoint `0x81`, mesmo sem nada pedido. Nunca ficar ligado sem ler.
 3. **Dar por perdido quem não responde.** Um telemóvel que se afasta não se despede. Ping de 5 em 5 s, e fora ao fim de 15 s sem resposta. Se o Wi-Fi cair, não há páginas.
 4. **Esperar 10 s depois da última página**, para um recarregar da página não desligar nada.
@@ -140,14 +140,14 @@ Desligar por software não separa as massas: o cabo continua a ligar o ESP32 ao 
 
 ## Gravação com atraso (24/12/2026, app e `dsp_lab.py`; por provar no DSP real)
 - Cada alteração vai logo para o DSP com `A0` (só a tocar). Quando passam `hold` segundos sem alterações (10 por omissão, editável em Setup > Saving, 0 a 600), a app grava de uma vez com `C0` o que mudou em relação à flash, e escreve o carimbo. Com `hold` = 0 usa `80`, como o plugin.
-- Estado no topo: `Live, not saved` enquanto há alterações por gravar; tocar nele ou em `Save now` grava logo. Também grava ao fechar ou esconder a página e antes de trocar de preset. Se a página que alterou perder a ligação, outra página ligada grava por ela (testado, cerca de 6 s).
+- Estado no topo: `Live, not saved` enquanto há alterações por gravar; tocar nele ou em `Save now` grava logo. Também grava ao fechar ou esconder a página e antes de trocar de preset. Se a página que alterou perder a ligação, a ponte grava por ela, quando alguém for ler o preset ou antes de desligar o USB.
 - Solo e "listen without EQ" passam a ser só `A0`: nunca chegam à flash, por isso já não é preciso desfazê-los antes de trocar de preset. Sem EQ = as bandas enviadas com ganho 0, não o bypass (o bypass gravaria).
-- Limites: até gravar, uma alteração perde-se se o DSP ficar sem corrente; uma página aberta durante a espera lê da flash o valor antigo e só acompanha a partir da gravação; mais de 40 valores diferentes de uma vez (carregar um .xml, copiar preset) são gravados logo.
+- Limites: até gravar, uma alteração perde-se se o DSP ficar sem corrente ou se o preset mudar no botão ou no comando (a app avisa); mais de 40 valores diferentes de uma vez (carregar um .xml, copiar preset) são gravados logo.
 - No `dsp_lab.py` o DSP falso tem as duas memórias (`ram` por cima da flash, limpa ao trocar de preset, sincronizar ou reiniciar) e o registo marca `[so a tocar, sem gravar]` e `[gravar]`.
 - **Primeiro teste em bancada:** mudar um ganho, confirmar que se ouve, desligar a corrente antes dos 10 s e ver que voltou ao valor antigo; repetir esperando pelo `Live` e ver que ficou. Se `A0` ou `C0` não se portarem assim no DSP real, pôr `hold` a 0.
 
 ## O browser do Tesla não abre IP privados (confirmado no carro, 24/12/2026)
-Com o carro no hotspot do telemóvel, um servidor num endereço 10.x dá "ligação recusada" e o pedido não chega lá, mesmo com um nome a apontar para ele. No telemóvel abre. O carro passa por um servidor na internet: ver `acesso-online.md`, que tem também as mensagens `FB` e `FC`.
+Com o carro no hotspot do telemóvel, um servidor num endereço 10.x dá "ligação recusada" e o pedido não chega lá, mesmo com um nome a apontar para ele. No telemóvel abre. O carro passa por um servidor na internet: ver `acesso-online.md`, que tem também as mensagens `F8`, `FB` e `FC`.
 
 ## Segurança
 - Primeiros testes de escrita com os amplificadores desligados.
