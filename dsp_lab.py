@@ -143,7 +143,13 @@ def unpack_bulk(fs):
 READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x38, 0x39, 0x3D, 0x40, 0x46)
 
 
-ONLINE = (0x05, 0x14, 0x31, 0x08, 0x38, 0x39, 0x3D)  # all that a page from the internet may ask, for now: only reading
+APP = (0x05, 0x08, 0x14, 0x31, 0x38, 0x39, 0x3D, 0x04, 0x13, 0x17, 0x19, 0x25, 0x30, 0x34, 0x35, 0x3F, 0x42)  # all that the app uses. Nothing else gets to the DSP
+
+
+def allowed(f):
+    """Command 04 writes to any register, so only to the ones the app has: subwoofer channels and knob, power times, preset stamps."""
+    a = f[2] << 8 | f[3]
+    return f[1] in APP and (f[1] != 4 or a in (0xFFE7, 0xFF80, 0xFF86, 0xFFC8, 0xFFCC, 0xFFD0, 0xFFD4))
 
 
 def is_write(f):
@@ -609,6 +615,9 @@ class Hub:
             self.note("lab", f, await self.dsp.request(f), "ficou por gravar")
         self.notes.pop("lis", None)
 
+    def ro(self):
+        return isinstance(self.dsp, Real) and not self.write
+
     def lost(self):
         """The DSP went away. Drop the pages: they come back by themselves, and the first one opens the link again."""
         self.is_open = False
@@ -631,61 +640,95 @@ class Hub:
         for send in list(self.clients):
             send(x)
 
-    async def handle(self, who, f, send):
+    async def one(self, who, f):
+        """One frame, with the turn already taken. Returns what the DSP said, and the frame if it was a write that got there."""
         extra = ""
-        if who == "app" and isinstance(self.dsp, Real) and is_write(f):
-            if not self.write:
-                self.note(who, f, None, "TRAVADO: so leitura, corre com --write")
-                return send(b"\x01")
-            if f[1] == 0x42 and f[2] < -2 * self.cap:
-                g = bytearray(f[:-1])
-                g[2] = int(-2 * self.cap)
-                f, extra = seal(g), "volume limitado a %g dB" % self.cap
-        async with self.turn:
-            rep = await self.dsp.request(f)
+        if who != "plugin":
+            if not allowed(f):
+                self.note(who, f, None, "TRAVADO: a app nao usa este comando")
+                return None, None
+            if isinstance(self.dsp, Real) and is_write(f):
+                if not self.write:
+                    self.note(who, f, None, "TRAVADO: so leitura, corre com --write")
+                    return b"\x01", None
+                if f[1] == 0x42 and f[2] < -2 * self.cap:
+                    g = bytearray(f[:-1])
+                    g[2] = int(-2 * self.cap)
+                    f, extra = seal(g), "volume limitado a %g dB" % self.cap
+        rep = await self.dsp.request(f)
         if rep is None:
             extra = (extra + " NAO CONHECO ESTA RESPOSTA").strip() if isinstance(self.dsp, Fake) else extra
         self.note(who, f, rep, extra)
-        if rep is not None:
-            send(rep)
-        # Every other open page gets a copy of what was written, marked with FE in front, so it can follow without reading the preset again
-        if self.echo and is_write(f):
+        return rep, f if is_write(f) else None
+
+    def tell(self, fs, send):
+        """Every other open page gets a copy of what was written, marked with FE in front, so it can follow without reading the preset again."""
+        if self.echo and fs:
             for other in list(self.apps):
                 if other is not send:
-                    other(b"\xfe" + f)
+                    other(b"\xfe" + b"".join(fs))
+
+    async def handle(self, who, f, send):
+        async with self.turn:
+            rep, w = await self.one(who, f)
+        if rep is not None:
+            send(rep)
+        self.tell([w] if w else [], send)
 
     async def batch(self, who, d, send):
         """FC, 2 bytes with a number chosen by the page, frames. Runs them in a row and answers once: FC, the same number, and for each frame
-        the size of the reply (0: none) and the reply. Over a slow network this costs one trip instead of one per frame."""
+        the size of the reply (0: none) and the reply. Over a slow network this costs one trip instead of one per frame.
+        It always answers: if the DSP misses three in a row, the rest is not tried."""
         fs, bad, rest = split_frames(d[3:])
         if bad or rest or len(d) < 3:
-            return self.note(who, None, bad + rest, "LOTE INVALIDO")
-        out = d[:3]
+            self.note(who, None, bad + rest, "LOTE INVALIDO")
+        out, done, miss = d[:3], [], 0
         async with self.turn:
-            for f in fs[:400]:
-                rep = await self.dsp.request(f) if f[1] in ONLINE else None  # batches are only for reading, on the local network too
-                self.note(who, f, rep, "" if f[1] in ONLINE else "TRAVADO: um lote so le")
+            for f in fs:
+                rep, w = (None, None) if miss > 2 else await self.one(who, f)
+                miss = miss + 1 if rep is None else 0
                 out += bytes([len(rep)]) + rep if rep else b"\0"
+                if w:
+                    done.append(w)
         send(out)
+        for k in range(0, len(done), 40):
+            self.tell(done[k:k + 40], send)
 
-    async def online(self, d, send):
-        """A message from a page that came through the server. It reads, and that is all: no writes, no notes to the other pages, no settings."""
-        if d[:1] == b"\xfc":
-            return await self.batch("online", d, send)
-        if d[:1] == b"\xfb":  # the numbers of the measuring page
+    async def message(self, who, d, send):
+        """From a page. The first byte says what it is; anything under F0 is the size of a bare frame."""
+        c = d[0] if d else 0
+        if c == 0xFC:
+            await self.batch(who, d, send)
+        elif c == 0xFD:  # a note from one page to the others: keep the last of each kind and pass it on, never to the DSP
+            try:
+                self.notes[str(json.loads(d[1:].decode())["k"])[:20]] = d
+            except (ValueError, KeyError, TypeError):
+                return
+            for other in list(self.apps):  # the sender too: every page then sees the notes in the same order and ends up the same
+                other(d)
+        elif c == 0xFB and who == "app":  # Setup, Online access. Never from a page that came through the server
+            self.tunnel.settings(d[1:], send)
+        elif c == 0xFB:  # the numbers of the page that measures the link
             try:
                 x = json.loads(d[1:3000].decode())["res"]
             except (ValueError, KeyError, TypeError):
                 return
             with open(os.path.join(HERE, "medidas.jsonl"), "a") as f:
                 f.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "medidas": x}) + "\n")
-            return print("online  medidas: " + json.dumps(x)[:300])
-        for f in split_frames(d)[0] if d[:1] < b"\xf0" else []:
-            if f[1] in ONLINE:
-                await self.handle("online", f, send)
-            else:
-                self.note("online", f, None, "TRAVADO: pela internet so se le")
-                send(b"\x01")
+            print("online  medidas: " + json.dumps(x)[:300])
+        elif c < 0xF0:
+            fs, bad, rest = split_frames(d)
+            if bad or rest:
+                self.note(who, None, bad + rest, "TRAMA INVALIDA")
+            for f in fs:
+                await self.handle(who, f, send)
+
+    def come(self, send):
+        """A page is in: from now on it gets the copies and the notes, starting with the ones kept."""
+        self.clients.add(send)
+        self.apps.add(send)
+        for d in self.notes.values():  # what the pages told each other and is not in the DSP, such as who is on solo
+            send(d)
 
     async def plugin(self, r, w):
         print("plugin  ligou-se")
@@ -765,8 +808,7 @@ class Hub:
             if not w.is_closing():
                 w.write(bytes([128 | op]) + (bytes([len(x)]) if len(x) < 126 else bytes([126]) + struct.pack(">H", len(x))) + x)
         send = lambda x: raw(2, x)
-        self.clients.add(send)
-        self.apps.add(send)
+        self.come(send)
         self.socks.add(w)
         self.locals.add(send)
         seen = [time.time()]
@@ -780,8 +822,6 @@ class Hub:
                     return w.transport.abort()
                 raw(9, b"")
         ping = asyncio.ensure_future(alive())
-        for d in self.notes.values():  # what the pages told each other and is not in the DSP, such as who is on solo
-            send(d)
         send(self.tunnel.status())
         try:
             while True:
@@ -799,26 +839,8 @@ class Hub:
                     break
                 if op == 9:
                     raw(10, d)
-                if op == 2 and d[:1] == b"\xfd":  # a note from one page to the others: keep the last of each kind and pass it on, never to the DSP
-                    try:
-                        self.notes[str(json.loads(d[1:].decode())["k"])[:20]] = d
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    for other in list(self.apps):  # the sender too: every page then sees the notes in the same order and ends up the same
-                        other(d)
-                    continue
-                if op == 2 and d[:1] == b"\xfb":  # Setup, Online access. Only from here: never from a page that came through the server
-                    self.tunnel.settings(d[1:], send)
-                    continue
-                if op == 2 and d[:1] == b"\xfc":
-                    await self.batch("app", d, send)
-                    continue
                 if op == 2:
-                    fs, bad, rest = split_frames(d)
-                    if bad or rest:
-                        self.note("app", None, bad + rest, "TRAMA INVALIDA")
-                    for f in fs:
-                        await self.handle("app", f, send)
+                    await self.message("app", d, send)
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
         ping.cancel()
@@ -850,7 +872,7 @@ class Tunnel:
             json.dump({"on": self.on, "host": self.host, "key": self.key, "next": self.next}, f)
 
     def status(self, err=None):
-        d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages)}
+        d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages), "ro": self.hub.ro()}
         return b"\xfb" + json.dumps(dict(d, err=err) if err else d).encode()
 
     def tell(self, state=None):
@@ -1012,17 +1034,18 @@ class Tunnel:
                 print("usb     " + str(x))
                 send(b'\xfb{"dsp":false}')
                 await asyncio.sleep(5)
-        self.hub.clients.add(send)
         while not q.empty():  # asked before the DSP was there: too old to be of use
             q.get_nowait()
-        send(b'\xfb{"dsp":true}')
+        send(b"\xfb" + json.dumps({"dsp": True, "ro": self.hub.ro()}).encode())
+        self.hub.come(send)
         while True:
-            await self.hub.online(await q.get(), send)
+            await self.hub.message("online", await q.get(), send)
 
     def gone(self, n):
         t, _, send = self.pages.pop(n)
         t.cancel()
         self.hub.clients.discard(send)
+        self.hub.apps.discard(send)
         self.hub.left()
 
     def empty(self):
@@ -1035,6 +1058,8 @@ class Tunnel:
             t, _, send = self.pages.pop(n)
             t.cancel()
             self.hub.clients.discard(send)
+            self.hub.apps.discard(send)
+            send(b'\xfb{"dsp":false}')
             self.come(n)
 
 

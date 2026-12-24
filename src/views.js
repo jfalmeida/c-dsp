@@ -375,7 +375,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : 'Not connected. Everything works as a simulation.', `<div class="row"><input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address"><button class="b pri" data-a="conn">${live() ? 'Disconnect' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -491,8 +491,20 @@ function head() {
   $('#hm').setAttribute('aria-pressed', S.mute);
   $('#hm').textContent = S.mute ? 'Muted' : 'Mute';
   const st = $('#st');
-  st.textContent = live() ? (dev ? (uns ? 'Live, not saved' : 'Live') : gl ? 'Go live' : 'Reading') : rt ? 'Reconnecting' : 'Simulation';
-  st.className = live() ? (dev ? 'ok' : 'wn') : '';
+  st.textContent = live()
+    ? dev
+      ? ro
+        ? 'Read only'
+        : uns
+          ? 'Live, not saved'
+          : 'Live'
+      : gl
+        ? 'Go live'
+        : 'Reading'
+    : lost
+      ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
+      : 'Simulation';
+  st.className = live() ? (dev && !ro ? 'ok' : 'wn') : lost ? 'no' : '';
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
   $('#lst').hidden = !ls;

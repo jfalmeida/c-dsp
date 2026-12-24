@@ -56,7 +56,6 @@ let S,
   dev = null,
   ws = null,
   q = [],
-  busy = 0,
   log = [],
   lvl = {},
   ask2 = null,
@@ -71,8 +70,7 @@ let dses = [],
   dfT = '',
   dfZ = 0,
   prT = '',
-  meaR = [],
-  wt = null;
+  meaR = [];
 const sKey = p => (dses[p] ? dses[p].n + '|' + dses[p].t + '|' + dses[p].d : ''),
   askS = () => {
     dfE = '';
@@ -112,7 +110,7 @@ $('#dy').onclick = () => {
   const f = ask2;
   ask2 = null;
   $('#dlg').close();
-  f?.();
+  if (!locked()) f?.();
 };
 $('#dn').onclick = () => $('#dlg').close();
 $('#dlg').onclose = () => {
@@ -121,8 +119,21 @@ $('#dlg').onclose = () => {
     render();
   }
 };
-// Link: binary USB frames over WebSocket, one at a time
-const live = () => ws?.readyState === 1;
+// Link: USB frames over a WebSocket. All that is waiting goes in one numbered parcel (FC, number, frames); the bridge runs it in a row and answers
+// once, with the reply to each frame. So a far bridge costs one trip, not one per frame. Two parcels may be on the way at the same time: a tap does
+// not wait for the answer to a meter. ON: this page came from the server on the internet (docs/acesso-online.md)
+const ON = document.documentElement.dataset.online !== undefined;
+let up = false, // the bridge is there, and the DSP with it
+  lost = ON, // it was there, or should be: nothing can be changed until it is back
+  away = '', // online: who is missing, the car or the DSP
+  ro = false, // the bridge only reads
+  fly = [],
+  seq = 0,
+  missed = false;
+const live = () => up && ws?.readyState === 1;
+// Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
+const has = f => fly.some(x => x.b.some(f)) || q.some(f);
+const isW = u => ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
 function tx(u, quiet) {
   if (!quiet) {
     log.unshift((live() ? '→ ' : '· ') + bytes(u));
@@ -130,22 +141,59 @@ function tx(u, quiet) {
     const l = $('#log');
     if (l) l.textContent = log.join('\n');
   }
-  if (live()) {
-    q.push(u);
-    pump();
-  }
+  if (!live()) return void u.cb?.(null);
+  // A newer value of the same thing takes the place of one that has not left yet
+  const n = u[1] === 0x42 ? 2 : u[1] === 0x13 || u[1] === 0x30 ? 5 : 0;
+  if (n) q = q.filter(x => x[0] !== u[0] || !u.subarray(1, n).every((b, i) => b === x[i + 1]));
+  q.push(u);
+  pump();
 }
 function pump() {
-  if (busy || !q.length || !live()) return;
-  ws.send(q.shift());
-  busy = setTimeout(() => {
-    busy = 0;
-    pump();
-  }, 250);
+  while (live() && q.length && fly.length < 2) {
+    let n = 0,
+      w = 0;
+    while (n < q.length && n < 200 && (w += isW(q[n])) <= 40) n++;
+    ship(q.splice(0, n));
+  }
+}
+function ship(b) {
+  seq = (seq + 1) & 65535;
+  const n = seq,
+    m = new Uint8Array(3 + b.reduce((a, u) => a + u.length, 0));
+  m.set([252, n >> 8, n & 255]);
+  let i = 3;
+  for (const u of b) {
+    m.set(u, i);
+    i += u.length;
+  }
+  fly.push({ n, b, t: Date.now() });
+  ws.send(m);
+}
+function parcel(u) {
+  const n = (u[1] << 8) | u[2],
+    x = fly[0];
+  if (!x || x.n !== n) return;
+  let i = 3;
+  while (x.b.length) {
+    const f = x.b.shift(),
+      l = u[i] || 0,
+      a = l ? u.slice(i + 1, i + 1 + l) : null;
+    i += 1 + l;
+    f.cb?.(a);
+    if (a) rx(a);
+    else if (f[1] === 8 && pl) repull(4);
+    else if (isW(f)) missed = true;
+    if (!fly.length) return;
+  }
+  fly.shift();
+  // A write without an answer: what the DSP has is not known any more, so ask it
+  if (missed && !fly.length && !q.some(isW)) {
+    missed = false;
+    if (dev && okDsp()) pull();
+  }
+  pump();
 }
 function rx(u) {
-  clearTimeout(busy);
-  busy = 0;
   const a = (u[2] << 8) | u[3],
     d = new DataView(u.buffer, u.byteOffset),
     w = i => u[i] | (u[i + 1] << 8);
@@ -155,9 +203,9 @@ function rx(u) {
     if (dts.length < 4) {
       dts = t;
       setTimeout(pull);
-    } else if (!q.some(x => x[1] === 4 && x[2] === 255 && x[3] > 199 && x[3] < 216)) {
+    } else if (!has(x => x[1] === 4 && x[2] === 255 && x[3] > 199 && x[3] < 216)) {
       const ch = t[S.p] !== dts[S.p],
-        go = () => (pl ? 0 : pend || q.some(isW) ? setTimeout(go, 300) : pull(0, true));
+        go = () => (pl ? 0 : pend || has(isW) ? setTimeout(go, 300) : pull(0, true));
       dts = t;
       if (ch && dev) go();
     }
@@ -165,7 +213,7 @@ function rx(u) {
   if (u[1] === 5) {
     if (a === 0xffd8 && u[0] >= 8) {
       const p = u[4] & 3;
-      if (p !== S.p && Date.now() - pT > 700 && !q.some(x => x[1] === 0x25)) {
+      if (p !== S.p && Date.now() - pT > 700 && !has(x => x[1] === 0x25)) {
         S.p = p;
         U = [];
         R = [];
@@ -176,24 +224,24 @@ function rx(u) {
         clearTimeout(rpT);
         rpT = setTimeout(pull, 250 + 500 * Math.random());
       }
-      if (S.src !== u[5]) {
+      if (S.src !== u[5] && !has(x => x[1] === 0x34)) {
         S.src = u[5];
         r = 1;
       }
-      if (cur === S.vol && !q.some(x => x[1] === 0x42)) cur = S.vol = -u[6] / 2;
-      S.mute = !!u[7];
+      if (cur === S.vol && !has(x => x[1] === 0x42)) cur = S.vol = -u[6] / 2;
+      if (!has(x => x[1] === 0x17)) S.mute = !!u[7];
       head();
     }
     if (a === 0xffe9) {
       const v = 12 - u[4] / 2;
-      if (v !== S.sub && !q.some(x => x[1] === 0x42)) {
+      if (v !== S.sub && !has(x => x[1] === 0x42)) {
         S.sub = v;
         r = 1;
       }
     }
     if (a === 0xffe0) {
       const v = !u[4];
-      if (v !== S.dirac && !q.some(x => x[1] === 0x3f)) {
+      if (v !== S.dirac && !has(x => x[1] === 0x3f)) {
         S.dirac = v;
         r = 1;
       }
@@ -205,7 +253,7 @@ function rx(u) {
     if (a === 0xffe7) {
       const v = w(4) & 0xfff,
         k = !!(w(4) & 0x8000);
-      if ((v !== S.hw.sub || k !== S.hw.knob) && !q.some(x => x[1] === 4)) {
+      if ((v !== S.hw.sub || k !== S.hw.knob) && !has(x => x[1] === 4)) {
         S.hw.sub = v;
         S.hw.knob = k;
         r = 1;
@@ -235,78 +283,145 @@ function rx(u) {
       }
     }
   }
-  if (wt?.m(u)) {
-    const w = wt;
-    wt = null;
-    w.r(u);
-  }
   if (u[1] === 8) pulled(u);
   if (u[1] === 0x14) for (let i = 0; 4 + 4 * i + 4 <= u[0]; i++) lvl[a + i] = d.getFloat32(4 + 4 * i, true);
-
   if (r) softR();
-  pump();
 }
 const rd = (a, n) => fr(5, a >> 8, a & 255, n),
   wr = (a, ...b) => tx(fr(4, a >> 8, a & 255, ...b));
-let bye = false;
+let bye = false,
+  beat = 0,
+  lastIn = 0,
+  wait = 2000;
 function connect() {
+  clearTimeout(rt);
+  rt = 0;
+  if (ON)
+    return fetch('me', { cache: 'no-store' }).then(
+      r => (r.ok ? open_('wss://' + location.host + '/ws') : r.status === 401 ? location.replace('signin') : again()),
+      again,
+    );
+  open_(`ws://${S.host}/ws`);
+}
+function again() {
+  clearTimeout(rt);
+  rt = setTimeout(connect, wait);
+  if (ON) wait = Math.min(10000, wait * 1.5);
+  head();
+}
+function open_(url) {
   ws?.close();
+  let w;
   try {
-    ws = new WebSocket(`ws://${S.host}/ws`);
-    ws.binaryType = 'arraybuffer';
+    w = ws = new WebSocket(location.protocol === 'http:' ? url.replace('wss:', 'ws:') : url);
+    w.binaryType = 'arraybuffer';
   } catch {
     return toast('Could not open the link. This preview blocks it; it works on the page served by the ESP32.');
   }
-  ws.onopen = () => {
-    dses = [];
-    dsN = [];
-    dsB = [];
-    dsQ = [];
-    meaR = [];
-    prT = '';
-    lsS = '';
-    lisB = false;
-    mR = [];
-    fla = null;
-    S.hw.dsp = S.hw.id = 0;
-    dev = null;
-    q = [];
-    busy = 0;
-    for (const f of [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)]) tx(f);
-    dts = [];
-    stamped.clear();
-    clearTimeout(rt);
-    render();
+  w.onopen = () => {
+    lastIn = Date.now();
+    if (!ON) return begin();
+    // The server drops who stays quiet, and this page drops a server that does not answer
+    clearInterval(beat);
+    beat = setInterval(() => (Date.now() - lastIn > 15000 ? w.close() : w.readyState === 1 && w.send('ping')), 5000);
   };
-  ws.onmessage = e => {
-    const u = new Uint8Array(e.data);
-    u[0] === 254 ? echo(u.subarray(1)) : u[0] === 253 ? noted(u.subarray(1)) : u[0] === 251 ? tunned(u.subarray(1)) : rx(u);
-  };
-  ws.onclose = () => {
-    pl = null;
-    gl = false;
-    tn = null;
-    tnO = false;
-    if (!S) return;
-    if (dev && (pend || q.some(isW))) S.ts[S.p] = 0;
-    const again = dev || dts.length || rt;
-    if (dev && fla) ramB = { p: S.p, f: dev, fl: fla, u: pendF() };
-    clearTimeout(cmT);
-    uns = false;
-    fla = null;
-    ws = null;
-    q = [];
-    dev = frames(C());
-    save();
-    render();
-    if (again && !bye) {
-      clearTimeout(rt);
-      rt = setTimeout(connect, 2000);
+  w.onmessage = e => {
+    if (w !== ws) return;
+    lastIn = Date.now();
+    if (typeof e.data === 'string') {
+      if (e.data === 'pong') return;
+      if (!JSON.parse(e.data).car) {
+        away = 'car';
+        if (up) ended();
+        else head();
+      } else if (!up) {
+        away = 'dsp';
+        head();
+      }
+      return;
     }
-    bye = false;
+    const u = new Uint8Array(e.data);
+    if (u[0] === 251) tunned(u.subarray(1));
+    else if (!up) return;
+    else if (u[0] === 252) parcel(u);
+    else if (u[0] === 254) echo(u.subarray(1));
+    else if (u[0] === 253) noted(u.subarray(1));
+    else rx(u);
   };
-  ws.onerror = () => rt || toast('No answer from the ESP32 at ' + S.host);
+  w.onclose = e => {
+    if (w !== ws) return;
+    clearInterval(beat);
+    ws = null;
+    away = '';
+    const was = up || rt || lost;
+    if (up) ended();
+    if (bye) lost = bye = false;
+    else if (ON && e.code === 4001) return location.replace('signin');
+    else if (was) again();
+    render();
+  };
+  w.onerror = () => lost || toast('No answer from the ESP32 at ' + S.host);
 }
+// The DSP is there: forget what was known of it and ask
+function begin() {
+  up = true;
+  lost = false;
+  away = '';
+  wait = 2000;
+  dses = [];
+  dsN = [];
+  dsB = [];
+  dsQ = [];
+  meaR = [];
+  prT = '';
+  lsS = '';
+  lisB = false;
+  mR = [];
+  fla = null;
+  S.hw.dsp = S.hw.id = 0;
+  dev = null;
+  q = [];
+  fly = [];
+  missed = false;
+  cur = S.vol;
+  for (const f of [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1), fr(0x31, 1), rd(0xffe7, 2), rd(0xff80, 12), rd(0xffc8, 16)]) q.push(f);
+  pump();
+  dts = [];
+  stamped.clear();
+  render();
+}
+// It is gone. Nothing is kept to send later: what counts is what the DSP has when it is back
+function ended() {
+  up = false;
+  lost = true;
+  pl = null;
+  gl = false;
+  tn = null;
+  tnO = false;
+  ro = false;
+  total = 0;
+  if (dev && (pend || has(isW))) S.ts[S.p] = 0;
+  if (dev && fla) ramB = { p: S.p, f: dev, fl: fla, u: pendF() };
+  clearTimeout(cmT);
+  clearTimeout(sq);
+  clearTimeout(stT);
+  clearTimeout(rpT);
+  pend = false;
+  uns = false;
+  fla = null;
+  const w = [...fly.flatMap(x => x.b), ...q];
+  q = [];
+  fly = [];
+  w.forEach(f => f.cb?.(null));
+  if ($('#dlg').open) $('#dlg').close(); // a question asked before is not about what will be there after
+  dev = frames(C());
+  S.vol = cur;
+  save();
+  render();
+}
+// Why nothing can be changed now, or ''
+const locked = () =>
+  lost ? (ON && away !== 'dsp' ? 'The car is offline.' : 'The DSP is offline.') : live() && ro ? 'This bench only reads. Start it with --write.' : '';
 // Solo and EQ bypass are listening states: they reach the DSP but never the preset or the .xml
 function heard() {
   if (!nq.size) return C();
@@ -384,34 +499,32 @@ function plan(own) {
   if (own) toSave();
   head();
 }
-function commit(direct) {
+function commit() {
   clearTimeout(cmT);
   if (!live() || !dev || !fla) return;
   const m = frames(C());
   let n = 0;
   for (const [k, u] of m) {
     if (isB(k) || sameF(fla.get(k), u)) continue;
-    const f = flg(u, 0xc0);
-    if (direct === true)
-      try {
-        ws.send(f);
-      } catch {}
-    else tx(f, true);
+    tx(flg(u, 0xc0), true);
     fla.set(k, u);
     n++;
   }
   uns = false;
-  if (n) toSave();
-  if (n && direct !== true) stamp();
+  if (n) {
+    toSave();
+    stamp();
+  }
   keep();
   head();
   if (S.tab === 'setup') softR();
 }
 for (const x of ['pagehide', 'visibilitychange'])
   addEventListener(x, () => {
-    if ((x === 'pagehide' || document.hidden) && live() && dev && fla) {
+    if ((x === 'pagehide' || document.hidden) && live() && dev && fla && !ro) {
       sync0();
-      commit(true);
+      commit();
+      if (q.length) ship(q.splice(0)); // no time to wait for the answers
     }
   });
 function note(k, v) {
@@ -532,16 +645,15 @@ const sig = c => {
   for (const u of frames(c).values()) for (const b of u) h = Math.imul(h ^ b, 16777619);
   return h >>> 0;
 };
-const isW = u => ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]),
-  keep = () => {
-    S.lis = so.size || nq.size ? lisV() : null;
-    if (uns || so.size || nq.size) S.ts[S.p] = 0;
-    else {
-      S.ts[S.p] = dts[S.p] || 0;
-      S.sg[S.p] = sig(C());
-    }
-    save();
-  };
+const keep = () => {
+  S.lis = so.size || nq.size ? lisV() : null;
+  if (uns || so.size || nq.size) S.ts[S.p] = 0;
+  else {
+    S.ts[S.p] = dts[S.p] || 0;
+    S.sg[S.p] = sig(C());
+  }
+  save();
+};
 function stamp() {
   const t = 1 + Math.floor(Math.random() * 1e8);
   dts[S.p] = t;
@@ -578,8 +690,9 @@ function pull(n = 0, qt = false, bg = false) {
     if (!bg) gl = false;
     dev = null;
   }
-  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, t: Date.now(), n, qt, bg };
-  tx(fr(8, 1, 59), true);
+  pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg };
+  for (let o = 0; o < pl.need; o += 59) tx(fr(8, o ? 129 : 1, Math.min(59, pl.need - o)), true);
+  tx(fr(8, 2, 59), true);
   head();
 }
 function repull(k = 1) {
@@ -607,19 +720,19 @@ function pulled(u) {
   if (pl.at >= 0 && at !== pl.at) return repull();
   for (let i = 0; i < n; i++) pl.b.push(u[5 + i]);
   pl.at = at + n;
-  pl.t = Date.now();
   if (pl.s === 2 && pl.need === 3 && pl.b.length >= 3) {
     pl.need = (pl.b[1] << 8) | pl.b[2];
     if (pl.b[0] !== 5 || pl.need < 3 || pl.need > 3000) return repull(4);
+    for (let o = pl.b.length; o < pl.need; o += 59) tx(fr(8, 130, Math.min(59, pl.need - o)), true);
   }
-  if (pl.b.length < pl.need) return tx(fr(8, 128 | pl.s, Math.min(59, pl.need - pl.b.length)), true);
+  if (pl.b.length < pl.need) return;
   if (pl.s === 1) {
     pl.w = Uint8Array.from(pl.b.slice(7, pl.need));
     pl.s = 2;
     pl.b = [];
     pl.need = 3;
     pl.at = -1;
-    return tx(fr(8, 2, 59), true);
+    return;
   }
   const by = new Map();
   for (let i = 3; i + 2 < pl.need; i += 3) by.set((pl.b[i + 1] << 8) | pl.b[i + 2], pl.b[i] > 127);
@@ -785,7 +898,11 @@ function softR() {
   }
 }
 for (const x of ['focusout', 'pointerup']) document.addEventListener(x, () => needR && setTimeout(() => needR && softR(), 60));
-function echo(f) {
+// Writes of another page, one or more frames
+function echo(u) {
+  for (let i = 0; i < u.length && u[i]; i += u[i] + 1) echo1(u.subarray(i, i + u[i] + 1));
+}
+function echo1(f) {
   const c = f[1];
   if (c === 4 && f[2] === 255 && f[3] > 199 && f[3] < 216 && f[0] >= 8) {
     dts[(f[3] - 200) >> 2] = ((f[4] << 24) | (f[5] << 16) | (f[6] << 8) | f[7]) >>> 0;
@@ -813,7 +930,7 @@ function echo(f) {
 }
 function echoed() {
   if (!eq.length || !dev || !fla) return void (eq = []);
-  if (pend || pl || q.some(isW)) {
+  if (pend || pl || has(isW)) {
     clearTimeout(eT);
     eT = setTimeout(echoed, 120);
     return;
@@ -921,23 +1038,12 @@ function autoD() {
       .catch(() => {});
   }
 }
-async function rq(f, m) {
-  for (let k = 0; k < 4; k++) {
-    if (!live()) break;
-    const u = await new Promise(r => {
-      const w = (wt = { m, r });
-      tx(f, true);
-      setTimeout(() => {
-        if (wt === w) {
-          wt = null;
-          r(null);
-        }
-      }, 900);
-    });
-    if (u) return u;
-  }
-  throw Error('');
-}
+// Ask several things at once, and wait for all the answers
+const rqs = async l => {
+  const a = await Promise.all(l.map(f => new Promise(r => tx(Object.assign(f, { cb: r }), true))));
+  if (a.some(x => !x)) throw Error('');
+  return a;
+};
 async function dread() {
   const p = S.p,
     k = sKey(p),
@@ -948,22 +1054,24 @@ async function dread() {
   dfP = 0;
   dfE = '';
   if (S.tab === 'dirac') softR();
-  const at = a =>
-    rq(fr(0x38, a >> 8, a & 255), u => u[1] === 0x38 && u[2] === a >> 8 && u[3] === (a & 255)).then(u => (u[4] << 16) | (u[5] << 8) | u[6]);
   const get4 = async (a, k) => {
-    const s = await at(a);
-    if (k > 1 && (await at(a + k - 1)) !== s + 4 * (k - 1)) throw Error('The filter is not where this app expects it, so it is not shown.');
-    const b = new Uint8Array(4 * k);
-    for (let o = 0; o < 4 * k; o += 56) {
+    const pos = await rqs((k > 1 ? [a, a + k - 1] : [a]).map(a => fr(0x38, a >> 8, a & 255))),
+      s = (pos[0][4] << 16) | (pos[0][5] << 8) | pos[0][6];
+    if (k > 1 && ((pos[1][4] << 16) | (pos[1][5] << 8) | pos[1][6]) !== s + 4 * (k - 1))
+      throw Error('The filter is not where this app expects it, so it is not shown.');
+    const b = new Uint8Array(4 * k),
+      O = Array.from({ length: Math.ceil(k / 14) }, (_, i) => 56 * i);
+    while (O.length) {
       if (S.p !== p) throw Error('');
-      const x = s + o,
-        c = Math.min(56, 4 * k - o),
-        u = await rq(
-          fr(0x3d, (x >> 16) & 255, (x >> 8) & 255, x & 255, c),
-          u => u[1] === 0x3d && ((u[2] << 16) | (u[3] << 8) | u[4]) === x && u.length >= 5 + c,
-        );
-      b.set(u.subarray(5, 5 + c), o);
-      const P = Math.min(99, Math.round((100 * ++n) / all));
+      const l = O.splice(0, 48),
+        size = o => Math.min(56, 4 * k - o),
+        A = await rqs(l.map(o => fr(0x3d, ((s + o) >> 16) & 255, ((s + o) >> 8) & 255, (s + o) & 255, size(o))));
+      l.forEach((o, i) => {
+        if (A[i].length < 5 + size(o)) throw Error('');
+        b.set(A[i].subarray(5, 5 + size(o)), o);
+      });
+      n += l.length;
+      const P = Math.min(99, Math.round((100 * n) / all));
       if (P !== dfP) {
         dfP = P;
         const e = $('#dpr');
@@ -974,7 +1082,7 @@ async function dread() {
   };
   try {
     for (const d of D) {
-      const u = await rq(fr(0x39, d), u => u[1] === 0x39);
+      const [u] = await rqs([fr(0x39, d)]);
       if (u.length < 10)
         throw Error('The filter cannot be read through the test bench: the helper of the official plugin cuts the answer short. It needs the ESP32.');
       const h = i => (u[i] << 8) | u[i + 1],
@@ -997,7 +1105,7 @@ async function dread() {
       }
     }
     // All of it is read for the preset in use: make sure the knob did not change it meanwhile
-    const u = await rq(rd(0xffd8, 1), u => u[1] === 5 && u[2] === 0xff && u[3] === 0xd8);
+    const [u] = await rqs([rd(0xffd8, 1)]);
     if ((u[4] & 3) !== p || S.p !== p) throw Error('');
     S.dfl[p] = R;
     save();
@@ -1055,8 +1163,9 @@ function setVol(v) {
   save();
   head();
 }
+// Up in small steps, and only when the DSP has taken the one before: a slow link makes it slower, never a jump. Down at once
 setInterval(() => {
-  if (!S || cur === S.vol) return;
+  if (!S || cur === S.vol || (cur < S.vol && has(x => x[1] === 0x42))) return;
   cur = cur < S.vol ? Math.min(S.vol, cur + 1.5) : S.vol;
   sv();
   head();

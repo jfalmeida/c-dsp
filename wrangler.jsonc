@@ -6,7 +6,8 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
-  "build": { "command": "cp index.html server/public/app.html" },
+  // The app, with a mark that says it is served from here (docs/acesso-online.md)
+  "build": { "command": "sed 's/<html lang=\"en\">/<html lang=\"en\" data-online>/' index.html > server/public/index.html" },
   "assets": { "directory": "server/public" },
   "durable_objects": { "bindings": [{ "name": "CAR", "class_name": "Car" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Car"] }]

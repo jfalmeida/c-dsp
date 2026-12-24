@@ -2,17 +2,20 @@ import os;os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)),'o
 import asyncio,struct
 from playwright.async_api import async_playwright
 got=[]
+def reply(m):
+  got.append(m);assert sum(m[:-1])&255==m[-1] and len(m)==m[0]+1
+  a=m[2]<<8|m[3]if len(m)>4 else 0;R=lambda d:bytes([4+len(d),m[1],m[2],m[3]])+d+b'\0'
+  if m[1]==5:return R({0xffd8:bytes([0,0,48,0]),0xffe9:bytes([24]),0xffe0:b'\0',0xffa1:bytes([98]),0xffe7:bytes([0,3]),0xffc8:bytes(16),0xff80:bytes([30,0,0,0,0,0,30,0,0,0,0,0])}.get(a,bytes(m[4])))
+  if m[1]==0x14:return R(struct.pack(f'<{m[4]}f',*[-20-i for i in range(m[4])]))
+  if m[1]==0x31:return bytes([5,0x31,2,11,11,0])
+  return b'' if m[1]==8 else b'\1'  # this one cannot be read back
 def srv(ws):
   def on(m):
     m=bytes(m)
-    if m[0]==0xfd:return
-    got.append(m);assert sum(m[:-1])&255==m[-1] and len(m)==m[0]+1
-    a=m[2]<<8|m[3]if len(m)>4 else 0;R=lambda d:ws.send(bytes([4+len(d),m[1],m[2],m[3]])+d+b'\0')
-    if m[1]==5:R({0xffd8:bytes([0,0,48,0]),0xffe9:bytes([24]),0xffe0:b'\0',0xffa1:bytes([98]),0xffe7:bytes([0,3]),0xffc8:bytes(16),0xff80:bytes([30,0,0,0,0,0,30,0,0,0,0,0])}.get(a,bytes(m[4])))
-    elif m[1]==0x14:R(struct.pack(f'<{m[4]}f',*[-20-i for i in range(m[4])]))
-    elif m[1]==0xa1:ws.send(bytes([36,0xa1,0,255])+b''.join(struct.pack('>hH',-255*i,48*i) for i in range(8))+b'\0')
-    elif m[1]==0x31:ws.send(bytes([5,0x31,2,11,11,0]))
-    else:ws.send(bytes([1,1]))
+    if m[0]in(0xfd,0xfb):return
+    assert m[0]==0xfc;o=m[:3];i=3
+    while i<len(m):r=reply(m[i:i+m[i]+1]);o+=bytes([len(r)])+r;i+=m[i]+1
+    ws.send(o)
   ws.on_message(on)
 W=lambda:[x.hex() for x in got if x[1]in(0x13,0x30,0x19)]
 async def main():

@@ -1,5 +1,5 @@
-const ro = new ResizeObserver(() => S && draw());
-ro.observe($('#view'));
+const resized = new ResizeObserver(() => S && draw());
+resized.observe($('#view'));
 // Simulated meters: mean energy per channel with pink noise
 let bas = {};
 function base() {
@@ -28,24 +28,22 @@ let turn = 0,
   tk = 0;
 setInterval(() => {
   if (!S) return;
-  if (dsQ.length && live() && dev && !pl && !q.length && okDsp()) tx(rd(dsQ.shift(), 59), true);
-  else if (!q.length && !pend) autoD();
-  if (pl) {
-    if (!pl.qt && !pl.bg)
-      $('#st').textContent =
-        'Reading ' + Math.round(pl.s === 1 ? (94 * pl.b.length) / pl.need : 94 + 6 * Math.min(1, pl.b.length / Math.max(pl.need, 480))) + '%';
-    if (Date.now() - pl.t > 700) repull(3);
-  }
+  const free = !q.length && !fly.length;
+  if (dsQ.length && live() && dev && !pl && free && okDsp()) dsQ.splice(0).forEach(a => tx(rd(a, 59), true));
+  else if (free && !pend) autoD();
+  // The bridge answers every parcel, even when the DSP does not. If one stays without an answer, the link is dead
+  if (fly.length && Date.now() - fly[0].t > 8000) return ws.close();
+  if (pl && !pl.qt && !pl.bg) $('#st').textContent = 'Reading';
   if (gl && live() && !dev && !pl && okDsp() && ++tk % 40 === 0) pull(0, false, true);
   if (total) {
-    const w = q.filter(isW).length;
+    const w = [...fly.flatMap(x => x.b), ...q].filter(isW).length;
     $('#st').textContent = w ? `Sending ${Math.round(100 - (100 * w) / total)}%` : 'Live';
     if (!w) total = 0;
   }
   if (document.hidden) return;
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
-  if (live() && q.length < 2) {
+  if (live() && !q.length && !fly.length) {
     const a = cm
       ? [[688, 12]]
       : S.tab === 'signal'
@@ -367,6 +365,16 @@ const A = {
       bye = true;
       return ws.close();
     }
+    if (lost) {
+      // stop waiting for the DSP and use the app as a simulation
+      lost = false;
+      clearTimeout(rt);
+      rt = 0;
+      const w = ws;
+      ws = null;
+      w?.close();
+      return render();
+    }
     S.host = $('#host').value.trim() || 'minidsp.local';
     save();
     connect();
@@ -461,12 +469,20 @@ const A = {
     toast('Filters applied to ' + C().outs[i].name + '.');
   },
 };
+// With the DSP away, or with a bench that only reads, looking around works and changing does not
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun']);
+const stop = () => {
+  const w = locked();
+  if (w) toast(w);
+  return !!w;
+};
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (b && !b.disabled) A[b.dataset.a](b.dataset);
+  if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop())) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (/^(vol|sub)$/.test(t.id) && stop()) return head();
   if (t.id === 'vol') setVol(+t.value);
   if (t.classList.contains('ttl')) t.style.width = (t.value.length + 1) * 0.6 + 'em';
   if (t.id === 'sub') {
@@ -479,6 +495,11 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
+  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
+    t.blur();
+    if (t.id === 'ps') t.value = S.p;
+    return render();
+  }
   if (t.id === 'ps') {
     const i = t.value;
     t.value = S.p;
@@ -627,6 +648,7 @@ document.addEventListener('pointerdown', e => {
   const n = e.target.closest?.('#ec [data-n],#ec [data-x]');
   if (!n) return;
   e.preventDefault();
+  if (stop()) return;
   const x = n.dataset.x;
   if (x) S.sect = 'xo';
   else {
@@ -680,6 +702,7 @@ document.addEventListener(
     const n = e.target.closest?.('#ec [data-n]');
     if (n) {
       e.preventDefault();
+      if (stop()) return;
       const p = `outs.${S.ch}.peq.${n.dataset.n}.q`;
       set(p, +(get(C(), p) * (e.deltaY < 0 ? 1.1 : 1 / 1.1)).toFixed(2));
     }
@@ -693,7 +716,7 @@ document.addEventListener('keydown', e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) {
     e.preventDefault();
-    e.shiftKey ? A.redo() : A.undo();
+    if (!stop()) e.shiftKey ? A.redo() : A.undo();
   }
 });
 // State saved by the first version: bands were in reverse order and links covered EQ and crossover together
@@ -753,7 +776,7 @@ function boot(h) {
   dev = frames(C());
   base();
   render();
-  if (location.protocol === 'http:') connect();
+  if (ON || location.protocol === 'http:') connect();
 }
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);

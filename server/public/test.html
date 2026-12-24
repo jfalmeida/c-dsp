@@ -21,35 +21,28 @@ dl p{grid-column:1}
 </style></head><body><main>
 <h1>DSP link test</h1>
 <p class="note" id="st" role="status">Opening.</p>
-<form id="in" hidden><input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password"><button class="pri">Open</button></form>
 <section id="on" hidden>
 <p id="verdict" role="status"></p><p class="note" id="why"></p>
-<div class="row"><button class="pri" id="go">Measure</button><button id="keep" aria-pressed="false">Measure while driving</button><a class="b" href="app">See the app, simulated</a></div>
+<div class="row"><button class="pri" id="go">Measure</button><button id="keep" aria-pressed="false">Measure while driving</button><a class="b" href="/">Open the app</a></div>
 <dl id="res"></dl>
 </section>
 </main><script>
 // Measures what the app will feel like through the server: how long the car takes to answer, and how long a whole preset takes to read.
-// It only reads. The numbers are also written by the bridge in the car, in medidas.jsonl.
+// It changes nothing in the DSP. The numbers are also written by the bridge in the car, in medidas.jsonl.
 const $=x=>document.querySelector(x),say=t=>$('#st').textContent=t,LIM=[200,600];
 const seal=(...b)=>[...b,b.reduce((a,x)=>a+x,0)&255],STATE=seal(5,5,0xff,0xd8,4);
 const PRESET=[seal(4,8,1,59),...Array(134).fill(seal(4,8,129,59)),seal(4,8,2,59),...Array(8).fill(seal(4,8,130,59))].flat();
 let ws=null,wait=1000,car=false,dsp=false,seq=Math.random()*65535|0,first=0,beat=0,heard=0,busy=false,pong=null,drive=null,broke=0;const asked=new Map();
 const nap=t=>new Promise(r=>setTimeout(r,t)),mid=(a,p=.5)=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.ceil(p*s.length)-1)]},ms=x=>x===undefined?'–':x<10?x.toFixed(1):Math.round(x);
-async function key(pw){const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(pw.trim().normalize('NFC')),'PBKDF2',false,['deriveBits']);
- return[...new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:e.encode('c-dsp '+location.host),iterations:50000},k,256))].map(x=>x.toString(16).padStart(2,'0')).join('')}
-function signIn(t){$('#in').hidden=false;$('#on').hidden=true;say(t);$('#pw').focus()}
-$('#in').onsubmit=async e=>{e.preventDefault();const b=$('#in button');b.disabled=true;say('Checking.');
- try{const r=await fetch('login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:await key($('#pw').value)})});
-  if(r.ok){$('#pw').value='';$('#in').hidden=true;open()}else say({401:'That is not the password. It is the one chosen in Setup, Online access.',409:'No car has used this server yet. Turn on Online access in the app, in Setup, and come back.',429:'Too many wrong passwords. Try again in 15 minutes.'}[r.status]||'The server gave an error ('+r.status+').')}
- catch{say('The server does not answer. Check the internet connection.')}b.disabled=false};
-async function start(){try{const r=await fetch('me',{cache:'no-store'});if(r.ok)open();else signIn('Type the password chosen in the app, in Setup, Online access.')}catch{say('No internet. Trying again.');setTimeout(start,3000)}}
+const signIn=()=>location.replace('signin?to=test');
+async function start(){try{const r=await fetch('me',{cache:'no-store'});if(r.ok)open();else if(r.status===401)signIn();else throw 0}catch{say('No internet. Trying again.');setTimeout(start,3000)}}
 function show(){const ready=car&&dsp&&ws?.readyState===1;$('#on').hidden=false;$('#go').disabled=!ready||busy||!!drive;$('#keep').disabled=!ready&&!drive||busy;say(ws?.readyState!==1?'Connecting to the server.':!car?'The server is here, but the car is not connected to it.':!dsp?'The car is here. Waiting for the DSP.':'Connected to the car.');return ready}
 function open(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');ws.binaryType='arraybuffer';show();
  ws.onopen=()=>{wait=1000;heard=Date.now();clearInterval(beat);beat=setInterval(()=>{if(Date.now()-heard>15000)return ws.close();if(!pong&&ws.readyState===1)ws.send('ping')},5000);if(broke&&drive){drive.gaps.push(Date.now()-broke)}broke=0;show()};
  ws.onmessage=e=>{heard=Date.now();if(typeof e.data==='string'){if(e.data==='pong'){pong?.();return}car=!!JSON.parse(e.data).car;if(!car)dsp=false;return void show()}
   const u=new Uint8Array(e.data);if(u[0]===0xfb){dsp=!!JSON.parse(new TextDecoder().decode(u.subarray(1))).dsp;if(show()&&!first){first=performance.now();run()}return}
   if(u[0]===0xfc){const k=u[1]<<8|u[2],f=asked.get(k);if(!f)return;asked.delete(k);let n=0;for(let i=3;i<u.length;i+=1+u[i])if(u[i])n++;f(n)}};
- ws.onclose=e=>{clearInterval(beat);car=dsp=false;broke=broke||Date.now();for(const f of asked.values())f(0);asked.clear();if(e.code===4001)return signIn('The password changed. Type the new one.');show();setTimeout(start,wait);wait=Math.min(10000,wait*2)}}
+ ws.onclose=e=>{clearInterval(beat);car=dsp=false;broke=broke||Date.now();for(const f of asked.values())f(0);asked.clear();if(e.code===4001)return signIn();show();setTimeout(start,wait);wait=Math.min(10000,wait*2)}}
 // One numbered message with any number of frames, one answer. An answer that comes after the time is up has a number nobody waits for
 function ask(b,limit=8000){return new Promise(r=>{if(ws?.readyState!==1||!car)return r(null);const k=seq=seq+1&65535,t=performance.now(),x=setTimeout(()=>{asked.delete(k);r(null)},limit);asked.set(k,n=>{clearTimeout(x);r(n?{t:performance.now()-t,n}:null)});ws.send(Uint8Array.from([0xfc,k>>8,k&255,...b]))})}
 function ping(){return new Promise(r=>{const t=performance.now(),x=setTimeout(()=>{pong=null;r(null)},5000);pong=()=>{clearTimeout(x);pong=null;r(performance.now()-t)};ws.send('ping')})}
@@ -62,7 +55,7 @@ async function run(){if(busy||drive)return;busy=true;$('#verdict').textContent='
  for(let i=0;i<15&&car;i++){const t=await ping();if(t!==null)P.push(t);await nap(40)}
  for(let i=0;i<60&&car;i++){const x=await ask(STATE);x?A.push(x.t):lost++;await nap(40)}
  for(let i=0;i<3&&car;i++){const x=await ask(PRESET,20000);if(x){B.push(x.t);n=x.n}}
- let page,kb;try{const t=performance.now(),d=await(await fetch('app',{cache:'no-store'})).arrayBuffer();page=performance.now()-t;kb=d.byteLength/1024}catch{}
+ let page,kb;try{const t=performance.now(),d=await(await fetch('/',{cache:'no-store'})).arrayBuffer();page=performance.now()-t;kb=d.byteLength/1024}catch{}
  busy=false;show();if(!A.length){$('#verdict').textContent='The car did not answer';$('#verdict').className='no';$('#why').textContent='';return}
  verdict(A,lost);rows([...times(A,lost),['The server alone answers','The part of the wait between this browser and the server.',ms(mid(P)),'ms'],['A whole preset is read',n===144?'All 144 pieces, in one message.':`${n} of 144 pieces came back.`,ms(mid(B)),'ms'],['The app is downloaded',kb?Math.round(kb)+' kB before compression.':'The app is not on this server.',ms(page),'ms'],['From opening this page to the car','The first time this page loaded.',(first/1000).toFixed(1),'s']]);
  tell({carro:{meio:ms(mid(A)),p95:ms(mid(A,.95)),max:ms(Math.max(...A)),n:A.length,perdidas:lost},servidor:ms(mid(P)),preset:{ms:ms(mid(B)),blocos:n},app:ms(page),abrir:Math.round(first),browser:navigator.userAgent})}

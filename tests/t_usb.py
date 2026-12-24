@@ -37,7 +37,7 @@ async def main():
         b = await p.chromium.launch()
         async def page():
             g = await (await b.new_context(viewport={'width': 1200, 'height': 800}, color_scheme='dark')).new_page(); g.on('pageerror', lambda e: er.append(str(e))); g.set_default_timeout(8000)
-            await g.goto('http://localhost:8080/'); await g.wait_for_function("document.querySelector('#st').textContent.startsWith('Live')", timeout=15000); return g
+            await g.goto('http://localhost:8080/'); await g.wait_for_function("/^(Live|Read only)/.test(document.querySelector('#st').textContent)", timeout=15000); return g
         T = lambda g, x: g.evaluate('x=>__t(x)', x)
         gone = lambda g: T(g, "(ws.onclose=null,ws.close(),1)")   # like a phone that loses the network: no chance to save
         q = lab('fake', '--reset')
@@ -70,7 +70,7 @@ async def main():
                     await A.click('#nav [data-v=dirac]'); await asyncio.sleep(2.5); t = await A.inner_text('#view'); ok('filters through the helper: says why it cannot', 'cuts the answer short' in t)
                 await gone(A); await asyncio.sleep(4); ok('  and stops after it', len(helpers()) == 0 and usb()[-1] == 'desligado'); ok('  pending change %s' % ('saved' if write else 'not written, read only'), len(rows('lab')) == (2 if write else 0))
                 A = await page(); ok('  a new page starts it again', len(helpers()) == 1 and (await T(A, 'C().outs[3].gain') == -3.5) == write)
-                subprocess.run(['kill', *helpers()]); await asyncio.sleep(6); ok('  DSP unplugged and back: the page reconnects', len(helpers()) == 1 and (await A.inner_text('#st')).startswith('Live')); await A.context.close()
+                subprocess.run(['kill', *helpers()]); await asyncio.sleep(6); ok('  DSP unplugged and back: the page reconnects', len(helpers()) == 1 and (await A.inner_text('#st')).startswith(('Live', 'Read only'))); await A.context.close()
             finally: q.send_signal(2); q.wait(8)
             await asyncio.sleep(.5); ok('  nothing left running', len(helpers()) == 0)
         print('errors', er); await b.close()

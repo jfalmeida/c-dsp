@@ -97,7 +97,9 @@ const TI = {
         : gl
           ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. Tap to send this preset instead, which replaces what the DSP has.'
           : 'Reading the preset from the DSP.'
-      : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
+      : lost
+        ? 'The app is not reaching the DSP, and keeps trying. Until then nothing can be changed. Tap to open the connection settings.'
+        : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
   ps: () => 'The DSP keeps four presets. Choosing one loads that tuning in the DSP.',
   hv: () => 'Master volume. 0 dB is the loudest.',
   vol: () => `Master volume. Drag it, or use − and +. It rises gradually and stops at ${nf(S.cap)} dB, the limit set in Setup.`,
@@ -168,6 +170,8 @@ function tipFor(e) {
   if (a === 'conn')
     return live()
       ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
+      : lost
+        ? 'Stops waiting for the DSP. You can try everything, and nothing is sent.'
       : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';

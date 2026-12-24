@@ -400,6 +400,10 @@ header {
   background: var(--tw);
   border-color: var(--tw);
 }
+#st.no::before {
+  background: var(--red);
+  border-color: var(--red);
+}
 #ps {
   width: auto;
   max-width: 230px;

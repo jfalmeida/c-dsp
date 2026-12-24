@@ -14,6 +14,6 @@ tests/test.html
 tunnel.json
 medidas.jsonl
 # made by the deploy of the server
-server/public/app.html
+server/public/index.html
 .wrangler/
 node_modules/

@@ -9,7 +9,15 @@ function tunned(u) {
   } catch {
     return;
   }
+  // Online: whether the car has the DSP. On the local network the page only gets in when it does
+  if ('dsp' in m) {
+    ro = !!m.ro;
+    if (up) ended();
+    away = 'dsp';
+    return m.dsp ? begin() : head();
+  }
   if (!('on' in m)) return;
+  ro = !!m.ro;
   tn = m;
   tnE = m.err || '';
   if (tnE)
@@ -31,6 +39,12 @@ const tunTx = o => {
   if (live()) ws.send(b);
 };
 function tunV(sec) {
+  if (ON)
+    return sec(
+      'Online access',
+      'This page came through the server on the internet.',
+      '<p class="note">The address and the password are changed in the app opened on the local network.</p>',
+    );
   const on = tn && (tn.on || tnO);
   let b = '<p class="note">Connect to the DSP on the local network to set this.</p>';
   if (live() && tn)
@@ -44,7 +58,7 @@ function tunV(sec) {
       )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again in 15 minutes.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
   return sec(
     'Online access',
-    'Opens the app from any network, through a server on the internet. The browser in the Tesla needs this, because it refuses local addresses. For now that address opens a test of the link, not the app.',
+    'Opens the app from any network, through a server on the internet. The browser in the Tesla needs this, because it refuses local addresses.',
     b,
   );
 }
