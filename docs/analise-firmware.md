@@ -123,3 +123,26 @@ Nas capturas, a app envia a leitura dos ganhos/atrasos do Dirac como `06 A1 FF 0
 - **O comando `08` aceita a secção 0.** A função de leitura (0x9D02594C) só verifica `secção <= número de secções` (lido de `FFA3`; tamanhos em `FFA4`, 15 valores de 16 bits em páginas de 256 bytes). Ou seja, dá para **copiar o programa do SHARC do próprio aparelho**, só com leituras.
 - `python3 dsp_lab.py dump` faz isso: lê `FFA3`, `FFA4` e todas as secções para a pasta `dump/`. Não escreve nada no DSP. As secções 1 a 3 saem do preset ativo.
 - Escrita das secções: `11` = secção 0 (programa), `12` = secção 1, `06 nn` = secção nn. **Nunca enviar `11`**: reescreve o programa do SHARC.
+
+## Comparação com a versão sem Dirac (1.7) — onde está mesmo o Dirac (24/12/2026)
+
+O João mandou os dois pacotes: o DL v1.14 (com Dirac) e o C-DSP 8x12 v1.7 (sem Dirac). Comparei os dois firmwares da main board.
+
+- **A palavra "Dirac" não aparece em nenhum dos dois firmwares.** Confirma: o algoritmo do Dirac **não está na main board** (no PIC32). Corre no SHARC.
+- Os dois firmwares são quase iguais. A maioria das diferenças byte a byte é só relocação (o mesmo código em endereços ligeiramente diferentes, porque os tamanhos diferem). O DL tem ~2952 bytes de código a mais.
+- **Os dois têm a mesma tabela de 74 comandos.** O DL tem **5 comandos que o 1.7 não implementa** (no 1.7 apontam para o handler de erro):
+  - **0x3F — Dirac on/off** (o principal).
+  - 0x39 — ler SHARC + bloco de estado.
+  - 0x3A — leitura de estado.
+  - 0x43 — escrita no SHARC.
+  - 0x44 — ler um pino de entrada (0xBF886110, bit 2).
+  Ou seja, no firmware o "Dirac" resume-se ao comando de ligar/desligar e a um pouco de plumbing de estado/IO. Não há matemática de áudio aqui.
+- As strings **`DSP.bin`, `Para.bin`, `Bypa.bin`** (0x9D032368) **só existem no firmware DL**. É o código extra que o DL tem para gerir as sub-secções das definições — incluindo a dos filtros do Dirac.
+- **Nenhum dos pacotes traz o programa do SHARC como ficheiro.** Só vêm os firmwares da main board (`upgrade2.hex`) e do painel remoto (`panel.cfg`/`panel2.cfg`). O programa do SHARC (`DSP.bin`) já vive dentro do aparelho; de fábrica entra por cartão SD como `INSTALL.BIN`, que não é distribuído.
+
+### Resposta direta às perguntas
+
+- **O algoritmo do Dirac vive no SHARC ADSP-21489**, dentro do programa `DSP.bin` que está no aparelho — não neste `upgrade2.hex`, não no plugin.
+- **Os "memórias" do Dirac** (os filtros de correção que o Dirac Live calcula por medição) são uma **secção guardada por preset** na flash do aparelho, enviada para o SHARC. São geradas pela app Dirac Live no PC, não por este plugin.
+- **Não era preciso o firmware sem Dirac para localizar isto**, mas serviu de confirmação limpa: a diferença entre os dois é pequena e só de controlo.
+- **Para ir mais fundo** (ler mesmo o motor do Dirac e procurar funcionalidades de áudio por expor) o alvo é o `DSP.bin` do SHARC. Dá para o extrair do próprio aparelho do João, só com leituras, por `python3 dsp_lab.py dump` (lê a secção 0). Desmontar SHARC (ISA de 48 bits, VisualDSP) é um trabalho à parte e grande.
