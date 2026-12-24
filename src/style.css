@@ -79,3 +79,5 @@ main{padding:16px 16px 24px}#ps,.hvol button{display:none}#hv{min-width:62px;fon
 @media(min-width:761px) and (max-width:980px){.tbl .cell>div{flex-wrap:wrap}.tbl .cell .num{flex:1 1 100%}.tbl .cell .k{flex:1;width:auto;height:38px}}
 
 .note.hid{margin-top:10px;text-align:center}.note.hid .t{display:inline}.wire h3+button~h3{margin-top:14px}.wire h3 small{font:inherit;font-weight:400;color:var(--dim);margin-left:4px}
+.ses{width:100%}.ses>div{display:grid;grid-template-columns:24px minmax(0,140px) minmax(0,1fr);gap:4px 12px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line)}.ses b{color:var(--dim);font-weight:600}.ses .note{margin:0}
+@media(max-width:760px){.ses>div{grid-template-columns:24px minmax(0,1fr)}.ses .note{grid-column:2}}

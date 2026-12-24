@@ -44,6 +44,9 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
 
+- Setup shows the Dirac Live session saved in each preset (name, date), read from the DSP and never written.
+- The app can open a Dirac Live project (`.liveproject`) and draw what the microphone measured behind the filters of each speaker. The file is read in the browser. Only the averages are kept, and the open pages share them.
+
 The details are in `docs/protocolo-usb.md`.
 
 ## Build

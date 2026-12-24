@@ -285,6 +285,16 @@ v=r(v,"${sec('Limits',","${sec('Saving','A change is heard at once. It is writte
 v=r(v,"function head(){const v=cur;","function head(){const sv=$('#svr');if(sv)sv.hidden=!uns;const v=cur;")
 # a speaker renamed to another kind of speaker changes type with it, as long as its type was still the one its old name gave
 post=r(post,"if(!d.p)return;if(d.t==='string'||","if(!d.p)return;{const m=/^outs\\.(\\d+)\\.name$/.exec(d.p),o=m&&C().outs[m[1]],nv=m&&(t.value.trim()||o.name),nr=m?role(nv):'none';if(m&&nr!=='none'&&nr!==o.role&&role(o.name)===o.role){const go=()=>{change('ren',c=>{c.outs[m[1]].name=nv;c.outs[m[1]].role=nr});toast(`${nv} is now a ${ROLES[nr].toLowerCase()}. The type is next to the name and in Setup.`)},y=clone(C());y.outs[m[1]].role=nr;return risky(y)&&!risky(C())?ask('Tweeter unprotected',guardMsg(),'Change anyway',go):go()}}if(d.t==='string'||")
+# ---- Dirac Live: the session saved in each preset (read only, command 05), and the measurements of a project opened from a file, which every page shares ----
+pre=r(pre,"const C=()=>S.cfg[S.p],","let dses=[],dsN=[],dsB=[],dsQ=[],meaR=false;const C=()=>S.cfg[S.p],")
+pre=r(pre,"comp:false,ts:[0,0,0,0]","comp:false,mea:null,mon:true,ts:[0,0,0,0]")
+pre=r(pre," if(u[1]===8)pulled(u);"," if(u[1]===5&&a>=0xf000&&a<0xf400&&u[0]>=63){const p=a>>8&3,o=a&255,B=dsB[p]??=new Uint8Array(118);if(o===0||o===59){B.set(u.subarray(4,63),o);if(o)dses[p]=dsess(B);if(o){dsN[p]=1;if(S.tab==='setup'||S.tab==='listen'&&p===S.p)softR()}}}\n if(u[1]===8)pulled(u);")
+pre=r(pre,"ws.onopen=()=>{lsS='';","ws.onopen=()=>{dses=[];dsN=[];dsB=[];meaR=false;dsQ=[0,1,2,3].flatMap(p=>[0,59].map(o=>0xf000|p<<8|o));lsS='';")
+pre=r(pre,"for(let p=0;p<4;p++)if(mR[p]===undefined||(S.cfg[p].mt||0)>mR[p])pub(p)}","for(let p=0;p<4;p++)if(mR[p]===undefined||(S.cfg[p].mt||0)>mR[p])pub(p);if(S.mea&&!meaR)note('mea',S.mea)}")
+pre=r(pre," if(/^m[0-3]$/.test(k)){"," if(k==='mea'){meaR=true;if((v.t||0)<(S.mea?.t||0))note('mea',S.mea);else if((v.t||0)>(S.mea?.t||0)&&(v.c===undefined||okMea(v))){S.mea=v;save();softR()}return}\n if(/^m[0-3]$/.test(k)){")
+post=r(post,"let turn=0,tk=0;setInterval(()=>{if(!S)return;","let turn=0,tk=0;setInterval(()=>{if(!S)return;if(dsQ.length&&live()&&dev&&!pl&&!q.length&&okDsp())tx(rd(dsQ.shift(),59),true);")
+post=r(post,"savenow(){","nomea(){S.mea={t:Date.now()};note('mea',S.mea);save();render()},savenow(){")
+post=r(post,"if(t.id==='fx'&&t.files[0])","if(t.id==='fd'&&t.files[0]){const f=t.files[0];toast('Reading the project.');return f.arrayBuffer().then(b=>{S.mea={t:Date.now(),s:f.lastModified||0,...dproj(b)};S.mon=true;note('mea',S.mea);save();render();toast('Measurements opened. They are behind the filters of each speaker, on the Tune page.')}).catch(x=>{render();toast(x.message)})}\n if(t.id==='fx'&&t.files[0])")
 ui=pre+v+post+open('tips.js').read()
 import base64
 FF=''

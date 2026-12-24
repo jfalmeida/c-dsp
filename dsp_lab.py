@@ -172,6 +172,11 @@ class Fake:
                 b.update({int(k): bool(v) for k, v in x.items()})
         except (OSError, ValueError, KeyError):
             pass
+        # What Dirac Live leaves in each preset, in its two formats. Invented, and the names say so
+        when = (1766577600).to_bytes(8, "big")
+        m[0xF000:0xF400] = bytes(1024)
+        for at, x in ((0xF000, b"\x10\x01\0Exemplo\0Inventado pelo DSP falso\0" + when), (0xF100, b"\x01Exemplo 2\0\0" + when)):
+            m[at:at + len(x)] = x
 
     def save(self):
         with open(STATE, "w") as f:

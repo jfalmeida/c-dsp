@@ -8,7 +8,7 @@ def srv(ws):
     if m[0]==0xfd:return
     got.append(m);assert sum(m[:-1])&255==m[-1] and len(m)==m[0]+1
     a=m[2]<<8|m[3]if len(m)>4 else 0;R=lambda d:ws.send(bytes([4+len(d),m[1],m[2],m[3]])+d+b'\0')
-    if m[1]==5:R({0xffd8:bytes([0,0,48,0]),0xffe9:bytes([24]),0xffe0:b'\0',0xffa1:bytes([98]),0xffe7:bytes([0,3]),0xffc8:bytes(16),0xff80:bytes([30,0,0,0,0,0,30,0,0,0,0,0])}[a])
+    if m[1]==5:R({0xffd8:bytes([0,0,48,0]),0xffe9:bytes([24]),0xffe0:b'\0',0xffa1:bytes([98]),0xffe7:bytes([0,3]),0xffc8:bytes(16),0xff80:bytes([30,0,0,0,0,0,30,0,0,0,0,0])}.get(a,bytes(m[4])))
     elif m[1]==0x14:R(struct.pack(f'<{m[4]}f',*[-20-i for i in range(m[4])]))
     elif m[1]==0xa1:ws.send(bytes([36,0xa1,0,255])+b''.join(struct.pack('>hH',-255*i,48*i) for i in range(8))+b'\0')
     elif m[1]==0x31:ws.send(bytes([5,0x31,2,11,11,0]))

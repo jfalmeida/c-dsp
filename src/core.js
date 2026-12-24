@@ -134,3 +134,24 @@ function decode(w,by,hint){const d=new DataView(w.buffer,w.byteOffset,w.byteLeng
  c.outs.forEach((o,i)=>{const a=712+104*i,m=o.comp,cs=I(a+1),dl=I(a+9);if(cs!==2&&cs!==3||dl<0||dl>48000)bad++;o.on=st(a);m.on=cs===2;o.gain=gn(a+2);['th','mk','ratio','knee','at','rt'].forEach((k,j)=>m[k]=nice(F(a+3+j)));o.delay=dl;o.inv=po(a+13);
   o.peq=o.peq.map((p,j)=>{const x=a+14+5*(9-j);return bp(x,unpeq(B(x,1)[0],p))});o.lp=bp(a+64,unxo(B(a+64,4),false,o.lp));o.hp=bp(a+84,unxo(B(a+84,4),true,o.hp))});
  return bad?null:c}
+// ---- Dirac Live ----
+// What Dirac Live wrote in the DSP for one preset: name and description of its project and when. Format 1 starts the name at byte 1, format 16 at byte 3.
+// Not seen on a real DSP yet. Null: nothing there. The unit of the date is not known, so it is told by its size
+function dsess(b){const v=b[0];if(!v||v===255)return null;let i=v===1?1:v===16?3:0;if(!i)return{n:'',d:'',t:0,odd:true};const s=m=>{const a=[];const e=i+m;while(i<e&&b[i])a.push(b[i++]);i++;return new TextDecoder().decode(Uint8Array.from(a)).replace(/[\u0000-\u001f\ufffd]/g,'').trim()};
+ const n=s(33),d=s(58);let t=0;for(let k=0;k<8;k++)t=t*256+(b[i+k]??0);for(const u of[1,1e3,1e6,1e9]){const x=t/u*1000;if(x>1.2e12&&x<4e12)return{n,d,t:Math.round(x)}}return{n,d,t:0}}
+// A Dirac Live project (.liveproject), written by Qt: numbers high byte first, texts in UTF-16. It has the response the microphone measured of each
+// channel in each position, as 2048 frequencies and 2048 levels. Kept here: the power average of the positions, 1/6 octave wide, 12 points per octave, in tenths of dB
+const MN=121,MF=Array.from({length:MN},(_,i)=>20*1000**(i/(MN-1)));
+function dproj(ab){const u=new Uint8Array(ab),d=new DataView(ab),n=u.length,bad=()=>Error('No measurements found. Open a .liveproject file saved by Dirac Live.'),U=i=>{if(i<0||i+4>n)throw bad();return d.getUint32(i)},P=s=>{const a=new Uint8Array(2*s.length);for(let i=0;i<s.length;i++)a[2*i+1]=s.charCodeAt(i);return a};
+ const str=i=>{const L=U(i);if(L%2||L>600||i+4+L>n)throw bad();let s='';for(let k=0;k<L;k+=2)s+=String.fromCharCode(d.getUint16(i+4+k));return s},find=(p,i)=>{for(const e=n-p.length;i<=e;i++){if(u[i+1]!==p[1]||u[i]||u[i+3]!==p[3])continue;let k=0;while(k<p.length&&u[i+k]===p[k])k++;if(k===p.length)return i}return -1};
+ const pat=P('measurement::measuredRes_pos'),S=[],pos=new Set();let i=0;
+ while((i=find(pat,i))>=4){const s=str(i-4),m=/_pos(\d+)_ch(\d+)$/.exec(s);let e=i+2*s.length;i=e;if(!m||U(e)!==0x12345678)continue;const N=U(e+=8);if(N<16||N>65536||e+8+16*N>n||U(e+4+8*N)!==N)continue;const c=+m[2],F=e+4,L=F+8*N+4;if(c>31)continue;
+  const B=new Float64Array(MN),K=new Uint32Array(MN),h=2**(1/12);for(let k=0;k<N;k++){const f=d.getFloat64(F+8*k),v=d.getFloat64(L+8*k);if(!(f>=15&&f<=24000)||!(v>-400&&v<200))continue;const x=Math.log(f/20)/Math.log(1000)*(MN-1),r=Math.log(h)/Math.log(1000)*(MN-1);for(let j=Math.max(0,Math.ceil(x-r));j<=Math.min(MN-1,Math.floor(x+r));j++){B[j]+=10**(v/10);K[j]++}}
+  if(K.some(x=>!x))continue;(S[c]??=[]).push(B.map((x,j)=>x/K[j]));pos.add(+m[1]);i=L+8*N}
+ if(!pos.size)throw bad();
+ // Channel names, as set in the official plugin: "Dirac 6" is the sixth even when only three were measured
+ let nm=[];try{const a=find(P('C-DSP-8x12-DL'),0);if(a>0){const q=a+26+8,k=U(q),e=q+4+8*k+16;if(k<=8&&U(e)===k){let j=e+4;for(let x=0;x<k;x++){const s=str(j);nm.push(s);j+=4+2*s.length}}}}catch{nm=[]}
+ let D=nm.map(s=>+(/(\d)\s*$/.exec(s)?.[1]||0)-1);if(!D.length||D.some(x=>x<0||x>7)||new Set(D).size<D.length)D=S.map((_,k)=>k);
+ const c=Array(8).fill(null);S.forEach((A,k)=>{const o=D[k];if(A&&o>=0&&o<8)c[o]=Array.from({length:MN},(_,j)=>Math.round(100*Math.log10(A.reduce((s,B)=>s+B[j],0)/A.length+1e-30)))});if(c.every(x=>!x))throw bad();
+ let name='';try{name=str(4)}catch{}return{n:name.slice(0,40),p:pos.size,c}}
+const okMea=v=>!!v&&Array.isArray(v.c)&&v.c.length===8&&v.c.some(x=>x)&&v.c.every(x=>x===null||Array.isArray(x)&&x.length===MN&&x.every(Number.isFinite));

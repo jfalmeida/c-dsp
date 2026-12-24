@@ -130,14 +130,15 @@ Lido no código do `minidsp_dirac` (programa oficial) a 24/12/2026. **Por provar
 
 Cabeçalho de cada slot, com o comando de leitura normal `05 05 [end. alto] [end. baixo] [n]`. O slot 1 começa em `F000`, o 2 em `F100`, o 3 em `F200` e o 4 em `F300`:
 
-| Posição | Conteúdo |
-|---|---|
-| +0 | Versão da estrutura (1 a 16; fora disso o slot está vazio) |
-| +1 | Número de zonas |
-| +2 | Índice da zona |
-| +3 | Nome do projeto, terminado em zero (o programa lê 34 bytes) |
-| a seguir | Descrição, terminada em zero (lê 59 bytes) |
-| a seguir | Data de criação, 8 bytes, byte alto primeiro (unidade por confirmar) |
+O byte 0 diz o formato: `00` ou `FF` é slot vazio, e o programa oficial só aceita os formatos 1 e 16 (`0x10`).
+
+| Conteúdo | Formato 1 | Formato 16 |
+|---|---|---|
+| Número de zonas, 1 byte | não tem (uma zona) | +1 |
+| Índice da zona, 1 byte | não tem | +2 |
+| Nome do projeto, terminado em zero (o programa lê 34 bytes) | +1 | +3 |
+| Descrição, terminada em zero (lê 59 bytes) | a seguir | a seguir |
+| Data de criação, 8 bytes, byte alto primeiro (unidade por confirmar) | a seguir | a seguir |
 
 Por canal, no preset ativo (canal `c` de 0 a 7):
 
@@ -159,6 +160,22 @@ As medições do microfone não vão para o DSP. Ficam no projeto do Dirac Live 
 - grupos de canais, limites de frequência da correção e 15 pontos da curva-alvo por grupo.
 
 O último bloco está cifrado pela Dirac e não foi aberto; será onde está o filtro calculado. As respostas ao impulso médias estão quase todas alinhadas no mesmo instante, por isso não servem para tirar atrasos entre altifalantes.
+
+### Na app
+
+- **Setup, Dirac Live**: nome, data e descrição da sessão de cada preset, lidos uma vez ao ligar (oito tramas `05`, duas por slot, 59 bytes cada).
+- **Abrir um projeto do Dirac**: lê o `.liveproject` no browser e guarda só a média de cada canal, 121 pontos com 1/6 de oitava. A curva aparece fina, por trás dos filtros do altifalante que esse canal alimenta, com a mediana da zona útil nos 0 dB. As outras páginas recebem-na pela nota `mea`.
+
+## Porque é que o Dirac Live só vê o DSP pelo plugin
+
+Lido no `minidsp_dirac` e no código do plugin a 24/12/2026.
+
+- O Dirac Live não fala USB com o DSP. Procura aparelhos na rede, por UPnP/SSDP (`239.255.255.250`), e fala com eles por gRPC.
+- O C-DSP não tem rede. O `add/minidsp_dirac`, que vem dentro do plugin, faz de ponte: abre o DSP por USB, anuncia-se na rede e traduz os pedidos.
+- O botão do plugin faz isto: fecha a ligação dele ao DSP, espera 2 s, arranca o `minidsp_dirac` e abre a aplicação DiracLive.
+- A ponte abre o USB em modo exclusivo (`IOHIDDeviceOpen` com a opção `SeizeDevice`). Só um programa de cada vez pode ter o DSP, e por isso o plugin fica desligado. O mesmo vale para o `dsp_lab.py real` e para o ESP32.
+- Abrir o Dirac Live sozinho não arranca a ponte, logo não há nada na rede para ele encontrar.
+- Deve bastar arrancar a ponte à mão, com o DSP ligado e o plugin fechado, e abrir o Dirac Live a seguir. Por testar.
 
 ## Comandos a evitar
 

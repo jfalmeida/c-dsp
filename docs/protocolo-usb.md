@@ -118,6 +118,7 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
 - **O comando `08` tem uma só posição de leitura no DSP.** Duas páginas a ler ao mesmo tempo atropelam-se. A app deteta-o pelo endereço flash de cada resposta e recomeça após uma espera aleatória (testado com 3 páginas). Alternativa melhor no ESP32: ser ele a ler o preset e a servi-lo aos clientes.
 - A app nunca propõe sozinha enviar o preset local: o DSP é a verdade. Se não conseguir ler, mostra `Go live` e continua a tentar; só envia se o utilizador carregar.
 - **Notas entre páginas (segundo requisito do ESP32):** uma mensagem WebSocket binária que começa por `FD` não vai para o DSP. A ponte guarda a última de cada tipo (campo `k` do JSON que se segue), reenvia-a a **todos** os clientes, incluindo quem a enviou (assim todos as veem pela mesma ordem), e entrega as guardadas a quem se liga. O ESP32 deve guardá-las em memória não volátil; se as perder, as páginas ligadas voltam a enviá-las.
+- A nota `mea` leva as medições de um projeto do Dirac e tem cerca de 4,5 kB. A ponte tem de aceitar mensagens WebSocket desse tamanho e guardá-la como as outras.
   - `lis`: preset, saídas em solo, saídas a ouvir sem EQ.
   - `set`: definições comuns, hoje só `hold` (segundos de espera antes de gravar).
   - `m0` a `m3`, uma por preset: nome do preset; por entrada, nome e ligações de par; por saída, nome, tipo de altifalante, distância, ligações de par e a frequência/Q das bandas de EQ a 0 dB. Leva a hora da edição; ganha a mais recente.
