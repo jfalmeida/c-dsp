@@ -9,13 +9,14 @@
 
 A app abre em http://localhost:8080. Ctrl+C para sair. As tramas ficam em logs/.
 """
-import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, struct, subprocess, sys, time, urllib.parse, webbrowser
+import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, ssl, struct, subprocess, sys, time, unicodedata, urllib.parse, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(HERE, "logs")
 LEARNED = os.path.join(HERE, "learned.json")
 STATE = os.path.join(HERE, "fake_state.json")
 HELPER = "Contents/Resources/add/MiniDSP.app/Contents/MacOS/MiniDsp"
+TUNNEL = os.environ.get("DSP_LAB_TUNNEL") or os.path.join(HERE, "tunnel.json")
 PORT = 5333
 
 
@@ -140,6 +141,9 @@ def unpack_bulk(fs):
 
 
 READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x38, 0x39, 0x3D, 0x40, 0x46)
+
+
+ONLINE = (0x05, 0x14, 0x31, 0x08, 0x38, 0x39, 0x3D)  # all that a page from the internet may ask, for now: only reading
 
 
 def is_write(f):
@@ -544,6 +548,8 @@ class Hub:
         self.is_open, self.gate, self.idle, self.bye, self.socks = False, None, 10, None, set()
         self.coming = 0  # clients waiting for the link to open
         self.projects = Projects(None)
+        self.turn = asyncio.Lock()  # one page at a time: a batch is not mixed with the frames of another page
+        self.locals, self.tunnel = set(), Tunnel(self)
         os.makedirs(LOGS, exist_ok=True)
         self.path = os.path.join(LOGS, time.strftime("%Y-%m-%d_%H%M%S.jsonl"))
         self.log = open(self.path, "w")
@@ -609,11 +615,12 @@ class Hub:
         self.dsp.stop()
         for w in list(self.socks):
             w.close()
+        self.tunnel.again()
 
     def note(self, who, f, rep, extra=""):
         self.log.write(json.dumps({"t": round(time.time(), 3), "who": who, "tx": f.hex() if f else "", "rx": rep.hex() if rep is not None else None, "note": extra}) + "\n")
         self.log.flush()
-        if f and f[1] == 0x14 or f and f[1] == 0x08 and f[2] & 128 or f and f[1] == 0x05 and f[2:4] == b"\xff\xd8" and who == "app" or f and f[1] == 5 and f[2:4] == b"\xff\xda" and self.quiet:
+        if f and f[1] == 0x14 or f and f[1] == 0x08 and f[2] & 128 or f and f[1] == 0x05 and f[2:4] == b"\xff\xd8" and who in ("app", "online") or f and f[1] == 5 and f[2:4] == b"\xff\xda" and self.quiet:
             return
         self.quiet = bool(f and f[1] == 5 and f[2:4] == b"\xff\xda")
         r = "sem resposta" if rep is None else rep.hex() if len(rep) < 14 else rep[:13].hex() + "..."
@@ -634,7 +641,8 @@ class Hub:
                 g = bytearray(f[:-1])
                 g[2] = int(-2 * self.cap)
                 f, extra = seal(g), "volume limitado a %g dB" % self.cap
-        rep = await self.dsp.request(f)
+        async with self.turn:
+            rep = await self.dsp.request(f)
         if rep is None:
             extra = (extra + " NAO CONHECO ESTA RESPOSTA").strip() if isinstance(self.dsp, Fake) else extra
         self.note(who, f, rep, extra)
@@ -645,6 +653,39 @@ class Hub:
             for other in list(self.apps):
                 if other is not send:
                     other(b"\xfe" + f)
+
+    async def batch(self, who, d, send):
+        """FC, 2 bytes with a number chosen by the page, frames. Runs them in a row and answers once: FC, the same number, and for each frame
+        the size of the reply (0: none) and the reply. Over a slow network this costs one trip instead of one per frame."""
+        fs, bad, rest = split_frames(d[3:])
+        if bad or rest or len(d) < 3:
+            return self.note(who, None, bad + rest, "LOTE INVALIDO")
+        out = d[:3]
+        async with self.turn:
+            for f in fs[:400]:
+                rep = await self.dsp.request(f) if f[1] in ONLINE else None  # batches are only for reading, on the local network too
+                self.note(who, f, rep, "" if f[1] in ONLINE else "TRAVADO: um lote so le")
+                out += bytes([len(rep)]) + rep if rep else b"\0"
+        send(out)
+
+    async def online(self, d, send):
+        """A message from a page that came through the server. It reads, and that is all: no writes, no notes to the other pages, no settings."""
+        if d[:1] == b"\xfc":
+            return await self.batch("online", d, send)
+        if d[:1] == b"\xfb":  # the numbers of the measuring page
+            try:
+                x = json.loads(d[1:3000].decode())["res"]
+            except (ValueError, KeyError, TypeError):
+                return
+            with open(os.path.join(HERE, "medidas.jsonl"), "a") as f:
+                f.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "medidas": x}) + "\n")
+            return print("online  medidas: " + json.dumps(x)[:300])
+        for f in split_frames(d)[0] if d[:1] < b"\xf0" else []:
+            if f[1] in ONLINE:
+                await self.handle("online", f, send)
+            else:
+                self.note("online", f, None, "TRAVADO: pela internet so se le")
+                send(b"\x01")
 
     async def plugin(self, r, w):
         print("plugin  ligou-se")
@@ -727,6 +768,7 @@ class Hub:
         self.clients.add(send)
         self.apps.add(send)
         self.socks.add(w)
+        self.locals.add(send)
         seen = [time.time()]
 
         async def alive():
@@ -740,6 +782,7 @@ class Hub:
         ping = asyncio.ensure_future(alive())
         for d in self.notes.values():  # what the pages told each other and is not in the DSP, such as who is on solo
             send(d)
+        send(self.tunnel.status())
         try:
             while True:
                 a, b = await r.readexactly(2)
@@ -764,6 +807,12 @@ class Hub:
                     for other in list(self.apps):  # the sender too: every page then sees the notes in the same order and ends up the same
                         other(d)
                     continue
+                if op == 2 and d[:1] == b"\xfb":  # Setup, Online access. Only from here: never from a page that came through the server
+                    self.tunnel.settings(d[1:], send)
+                    continue
+                if op == 2 and d[:1] == b"\xfc":
+                    await self.batch("app", d, send)
+                    continue
                 if op == 2:
                     fs, bad, rest = split_frames(d)
                     if bad or rest:
@@ -776,9 +825,217 @@ class Hub:
         self.clients.discard(send)
         self.apps.discard(send)
         self.socks.discard(w)
+        self.locals.discard(send)
         w.close()
         print("app     desligou-se")
         self.left()
+
+
+# ---------- Online access: pages that come through the server on the internet (server/worker.js) ----------
+class Tunnel:
+    """Goes out to the server and stays there, so there is no port to open. Binary messages start with 2 bytes, the number of the page.
+    What the server is told is a key made from the password, never the password. The ESP32 has to do the same."""
+
+    def __init__(self, hub):
+        self.hub, self.on, self.host, self.key, self.next = hub, False, "", None, None  # next: a new key the server does not have yet
+        self.state, self.task, self.w, self.pages = "off", None, None, {}
+        try:
+            d = json.load(open(TUNNEL))
+            self.on, self.host, self.key, self.next = bool(d["on"]), str(d["host"]), d.get("key"), d.get("next")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def save(self):
+        with open(os.open(TUNNEL, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"on": self.on, "host": self.host, "key": self.key, "next": self.next}, f)
+
+    def status(self, err=None):
+        d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages)}
+        return b"\xfb" + json.dumps(dict(d, err=err) if err else d).encode()
+
+    def tell(self, state=None):
+        if state and state != self.state:
+            print("online  " + {"off": "desligado", "wait": "a ligar a " + self.host, "on": "ligado a " + self.host, "key": "o servidor nao aceita a password",
+                                "many": "demasiadas passwords erradas, volta a tentar dentro de 15 minutos", "none": "o servidor nao responde"}[state])
+        self.state = state or self.state
+        for send in list(self.hub.locals):
+            send(self.status())
+
+    @staticmethod
+    def here(host):
+        return host.rsplit(":", 1)[0] in ("localhost", "127.0.0.1")
+
+    def settings(self, d, send):
+        try:
+            v = json.loads(d.decode())
+            on, u, pw = bool(v["on"]), str(v.get("url", self.host)).strip(), unicodedata.normalize("NFC", str(v.get("pw", "")).strip())
+        except (ValueError, KeyError, TypeError):
+            return
+        if on:
+            host = (urllib.parse.urlsplit(u if "://" in u else "https://" + u).netloc.rsplit("@", 1)[-1]).lower()
+            if not re.fullmatch(r"[a-z0-9.-]+\.[a-z0-9-]+(:\d+)?|localhost(:\d+)?", host):
+                return send(self.status("url"))
+            if pw and len(pw) < 10:
+                return send(self.status("short"))
+            if not pw and (host != self.host or not (self.key or self.next)):
+                return send(self.status("pw"))
+            if host != self.host:
+                self.host, self.key, self.next = host, None, None  # a key only works with the address it was made for
+            if pw:
+                k = hashlib.pbkdf2_hmac("sha256", pw.encode(), b"c-dsp " + host.encode(), 50000).hex()
+                self.next = k if k != self.key else None
+        self.on = on
+        self.save()
+        self.start()
+
+    def start(self):
+        if self.task:
+            self.task.cancel()
+        self.empty()
+        self.task = asyncio.ensure_future(self.run()) if self.on and self.host else None
+        self.tell("wait" if self.task else "off")
+
+    async def run(self):
+        wait = 1
+        while True:
+            t = time.time()
+            for k in [k for k in (self.key, self.next) if k]:
+                try:
+                    st = await self.connect(k)
+                except (OSError, EOFError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError) as x:  # ssl errors are OSError
+                    st = "lost" if self.state == "on" else "none"
+                    if self.state != "none":
+                        print("online  %s %s" % (type(x).__name__, x))
+                if st != "key":
+                    break
+            self.empty()
+            wait = 1 if time.time() - t > 30 else min(30, wait * 2)
+            self.tell(st if st in ("key", "many", "none") else "wait")
+            await asyncio.sleep(60 if st in ("key", "many") else wait)
+
+    async def connect(self, key):
+        here, (name, _, port) = self.here(self.host), self.host.partition(":")
+        tls = None
+        if not here:
+            tls = ssl.create_default_context()
+            if os.path.exists("/etc/ssl/cert.pem"):  # the Python from python.org comes without certificates on a Mac
+                tls.load_verify_locations("/etc/ssl/cert.pem")
+        r, w = await asyncio.wait_for(asyncio.open_connection(name, int(port or (80 if here else 443)), ssl=tls), 10)
+        ping = None
+        try:
+            nonce = base64.b64encode(os.urandom(16)).decode()
+            w.write(("GET /car HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\n"
+                     "User-Agent: c-dsp\r\nAuthorization: Bearer %s\r\n\r\n" % (self.host, nonce, key)).encode())
+            code = int((await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)).split(b" ", 2)[1])
+            if code != 101:
+                return {403: "key", 429: "many"}.get(code, "none")
+            self.w = w
+            if key == self.key and self.next:
+                self.out(1, json.dumps({"key": self.next}).encode())
+            elif key == self.next:
+                self.key, self.next = key, None
+                self.save()
+            self.tell("on")
+            seen = [time.time()]
+
+            async def alive():
+                while True:
+                    self.out(1, b"ping")
+                    await asyncio.sleep(8)
+                    if time.time() - seen[0] > 20:
+                        print("online  o servidor deixou de responder")
+                        return w.transport.abort()
+            ping = asyncio.ensure_future(alive())
+            buf, kind = b"", 0
+            while True:
+                a, b = await r.readexactly(2)
+                n = b & 127
+                if n > 125:
+                    n = int.from_bytes(await r.readexactly(2 if n == 126 else 8), "big")
+                if n > 70000:
+                    return "lost"
+                d = await r.readexactly(n)
+                seen[0], op = time.time(), a & 15
+                if op == 8:
+                    return "lost"
+                if op == 9:
+                    self.out(10, d)
+                if op > 2:
+                    continue
+                kind, buf = op or kind, buf + d if not op else d
+                if not a & 128:
+                    continue
+                if kind == 1 and buf != b"pong":
+                    self.told(json.loads(buf.decode()))
+                elif kind == 2 and len(buf) > 2 and int.from_bytes(buf[:2], "big") in self.pages:
+                    self.pages[int.from_bytes(buf[:2], "big")][1].put_nowait(buf[2:])
+        finally:
+            self.w = None
+            if ping:
+                ping.cancel()
+            w.close()
+
+    def out(self, op, x):
+        if self.w and not self.w.is_closing():
+            k, n = os.urandom(4), len(x)
+            self.w.write(bytes([128 | op]) + (bytes([128 | n]) if n < 126 else bytes([254]) + struct.pack(">H", n)) + k + bytes(c ^ k[i % 4] for i, c in enumerate(x)))
+
+    def told(self, m):
+        if m.get("key") == "ok" and self.next:
+            self.key, self.next = self.next, None
+            self.save()
+            print("online  password nova aceite")
+        if "pages" in m:
+            now = {int(x) for x in m["pages"]}
+            for n in set(self.pages) - now:
+                self.gone(n)
+            for n in now - set(self.pages):
+                print("online  pagina %d abriu" % n)
+                self.come(n)
+            self.tell()
+
+    # Each page has a queue and a task, so that a slow answer to one does not hold the others
+    def come(self, n):
+        q, send = asyncio.Queue(), lambda x: self.out(2, struct.pack(">H", n) + x)
+        self.pages[n] = (asyncio.ensure_future(self.page(q, send)), q, send)
+
+    async def open(self):
+        await self.hub.need()
+        self.hub.left()  # in case the page went away meanwhile: closes the USB if nobody is there in a while
+
+    async def page(self, q, send):
+        while True:
+            try:
+                await asyncio.shield(self.open())
+                break
+            except OSError as x:
+                print("usb     " + str(x))
+                send(b'\xfb{"dsp":false}')
+                await asyncio.sleep(5)
+        self.hub.clients.add(send)
+        while not q.empty():  # asked before the DSP was there: too old to be of use
+            q.get_nowait()
+        send(b'\xfb{"dsp":true}')
+        while True:
+            await self.hub.online(await q.get(), send)
+
+    def gone(self, n):
+        t, _, send = self.pages.pop(n)
+        t.cancel()
+        self.hub.clients.discard(send)
+        self.hub.left()
+
+    def empty(self):
+        for n in list(self.pages):
+            self.gone(n)
+
+    def again(self):
+        """The DSP went away: every page waits for it again."""
+        for n in list(self.pages):
+            t, _, send = self.pages.pop(n)
+            t.cancel()
+            self.hub.clients.discard(send)
+            self.come(n)
 
 
 # ---------- Compare what the plugin and the app sent ----------
@@ -857,6 +1114,7 @@ async def main(o):
     if real:
         dsp.find()
     hub.idle, hub.projects = o.idle, projects
+    hub.tunnel.start()
     ip, tcp = lan_ip(), None
     host = (ip if real else "127.0.0.1")
     if host:
@@ -870,6 +1128,7 @@ async def main(o):
           + ("\n  No telemovel ou no carro: http://%s:%d" % (ip, o.port) if o.lan and ip else "\n  No telemovel ou no carro: so com --lan (agora so este Mac abre a app)" if not o.lan else "\n  Sem rede: liga o Mac ao Wi-Fi ou ao hotspot"))
     print("  Plugin:  " + ("escreve %s no campo IP e liga" % ip if real and tcp else "carrega em Connect, sem mexer no campo IP" if tcp else "indisponivel, o Mac nao esta em nenhuma rede"))
     print("  USB:     liga com a primeira pagina e desliga %g s depois da ultima" % o.idle)
+    print("  Online:  " + ("https://" + hub.tunnel.host if hub.tunnel.on else "desligado (na app: Setup, Online access)"))
     print("  Registo: %s\n" % hub.path)
     if not o.no_browser:
         webbrowser.open(url)
@@ -877,6 +1136,9 @@ async def main(o):
         await asyncio.Event().wait()
     finally:
         web.close()
+        if hub.tunnel.task:
+            hub.tunnel.task.cancel()
+        hub.tunnel.empty()
         if hub.is_open:
             await hub.save_pending()
         dsp.stop()

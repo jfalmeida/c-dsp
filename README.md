@@ -10,6 +10,7 @@ December 2026:
 
 - The app works against a simulated DSP (`dsp_lab.py`), with several pages open at once.
 - **Nothing has been tested on a real C-DSP yet.** The protocol comes from reading the official plugin (v1.14) and the firmware (2.11).
+- Online access, for a car whose browser refuses local addresses, is a first step: the bench reaches a small server on Cloudflare and a test page measures the delay. The app itself does not run through it yet.
 - The ESP32 firmware that will sit between the browser and the USB port of the DSP is not written.
 
 ## What is here
@@ -19,8 +20,10 @@ December 2026:
 | `index.html` | The app, one self-contained file. This is what the ESP32 will serve. |
 | `dsp_lab.py` | Test bench for a computer: a fake DSP, or a bridge to the real one over USB. Python 3.8 or newer, no packages. |
 | `src/` | Source of the app and `make.py`, which builds `index.html`. |
+| `server/`, `wrangler.jsonc` | The server for online access: a Cloudflare Worker that joins the pages and the car. |
 | `tests/` | The scripts used to check the app against the fake DSP. |
 | `docs/protocolo-usb.md` | Protocol notes (in Portuguese): USB frames, addresses, reading a preset back, what the ESP32 must do. |
+| `docs/acesso-online.md` | Online access: how it works, how to set it up, the messages, what is safe (in Portuguese). |
 | `docs/analise-firmware.md` | What the main board firmware does, command by command (in Portuguese). |
 
 ## Try it
@@ -49,6 +52,15 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - The bench opens the USB link with the first page and closes it 10 seconds after the last one (`--idle`), saving first what was still to be saved. The ESP32 has to do the same: the DSP firmware can hang if the link is up and nobody reads it.
 
 The details are in `docs/protocolo-usb.md`.
+
+## Online access
+
+The local address always works. To open it from other networks too:
+
+1. In the Cloudflare dashboard: Workers & Pages, Create application, Import a repository, this one (or your copy). There is nothing to fill in.
+2. In the app, on the local network: Setup, Online access. Type the address you got and choose a password.
+
+Do the second right after the first: the server takes the password of the first bridge that connects. For now that address opens a test of the link, and pages from the internet can only read.
 
 ## Build
 

@@ -144,10 +144,8 @@ Desligar por software não separa as massas: o cabo continua a ligar o ESP32 ao 
 - No `dsp_lab.py` o DSP falso tem as duas memórias (`ram` por cima da flash, limpa ao trocar de preset, sincronizar ou reiniciar) e o registo marca `[so a tocar, sem gravar]` e `[gravar]`.
 - **Primeiro teste em bancada:** mudar um ganho, confirmar que se ouve, desligar a corrente antes dos 10 s e ver que voltou ao valor antigo; repetir esperando pelo `Live` e ver que ficou. Se `A0` ou `C0` não se portarem assim no DSP real, pôr `hold` a 0.
 
-## Risco em aberto: o browser do Tesla e os IP privados (24/12/2026)
-- Vários projetos e utilizadores dizem que o browser do Tesla bloqueia 192.168.x.x, 10.x.x.x e 172.16 a 31.x.x, ou seja, o IP que o ESP32 teria no hotspot do telemóvel. Uma fonte (AnExplorer) dá instruções para 192.168.43.1:8080, como se funcionasse. **Testar no carro antes de comprar ou programar o ESP32.**
-- Teste sem ESP32: Mac no hotspot do telemóvel, `python3 dsp_lab.py --lan`, e abrir no carro o endereço que o script mostra.
-- Se bloquear: o carro liga-se à rede do ESP32, com endereços fora das gamas privadas, e o ESP32 passa a internet do telemóvel. Por confirmar. No telemóvel a app não tem este problema.
+## O browser do Tesla não abre IP privados (confirmado no carro, 24/12/2026)
+Com o carro no hotspot do telemóvel, um servidor num endereço 10.x dá "ligação recusada" e o pedido não chega lá, mesmo com um nome a apontar para ele. No telemóvel abre. O carro passa por um servidor na internet: ver `acesso-online.md`, que tem também as mensagens `FB` e `FC`.
 
 ## Segurança
 - Primeiros testes de escrita com os amplificadores desligados.

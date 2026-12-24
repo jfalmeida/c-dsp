@@ -329,7 +329,12 @@ post=r(post,"if(!(S.hold>=0))S.hold=10;","if(!(S.hold>=0))S.hold=10;if(!Array.is
 pre=r(pre,"function pendF(m){","let svS='[[],[]]';function toSave(){const f=[],n=[],x=(u,b)=>bytes(flg(u,b)).replace(/ /g,'');if(dev&&fla)for(const[k,u]of frames(C()))if(!isB(k)){if(uns&&!sameF(fla.get(k),u))f.push(x(u,0xc0));if((so.size||nq.size)&&!sameF(dev.get(k),u))n.push(x(u,0xa0))}const s=JSON.stringify([f,n]);if(s!==svS){svS=s;note('sav',{p:S.p,f,u:n})}}\nfunction pendF(m){")
 pre=r(pre,"if(uns)cmT=setTimeout(commit,Math.max(.2,S.hold)*1000+(own?0:800+1500*Math.random()));head()}","if(uns)cmT=setTimeout(commit,Math.max(.2,S.hold)*1000+(own?0:800+1500*Math.random()));if(own)toSave();head()}")
 pre=r(pre," uns=false;if(n&&direct!==true)stamp();keep();"," uns=false;if(n)toSave();if(n&&direct!==true)stamp();keep();")
-ui=pre+v+post+open('tips.js').read()
+
+# Online access: set in Setup, kept by the bridge
+pre=r(pre,"u[0]===253?noted(u.subarray(1)):rx(u)}","u[0]===253?noted(u.subarray(1)):u[0]===251?tunned(u.subarray(1)):rx(u)}")
+pre=r(pre,"ws.onclose=()=>{pl=null;gl=false;","ws.onclose=()=>{pl=null;gl=false;tn=null;tnO=false;")
+post=r(post,"const A={","const A={tun(d){if(!d.v){tnO=false;if(tn?.on)tunTx({on:false});return render()}if(tn?.on)return;if(tn?.set&&tn.host)return tunTx({on:true});tnO=true;render();$('#tu')?.focus()},")
+ui=pre+v+open('online.js').read()+post+open('tips.js').read()
 import base64
 FF=''
 for fam,d,ws in(('Barlow','barlow',(400,500,600)),('Barlow Semi Condensed','barlow-semi-condensed',(600,))):

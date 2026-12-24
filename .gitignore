@@ -10,3 +10,10 @@ __pycache__/
 .DS_Store
 # built by src/make.py
 tests/test.html
+# the key of the online access: never here
+tunnel.json
+medidas.jsonl
+# made by the deploy of the server
+server/public/app.html
+.wrangler/
+node_modules/

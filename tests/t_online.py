@@ -1,0 +1,120 @@
+# Run from the repository root: python3 tests/t_online.py   (needs wrangler, the local Cloudflare simulator: npm i wrangler, and WRANGLER=<path to node_modules/.bin/wrangler>)
+"""Online access: the bench goes out to the server, a page comes in through it with the password, and only reads. Everything here is local."""
+import os, sys, subprocess, asyncio, json, glob, shutil, tempfile, time, urllib.request, urllib.error, hashlib, signal
+sys.path.insert(0, os.getcwd()); sys.argv = ['x']
+from playwright.async_api import async_playwright
+from dsp_lab import seal
+HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out'); os.makedirs(OUT, exist_ok=True)
+D = tempfile.mkdtemp(); TUN = os.path.join(D, 'tunnel.json'); PORT, SLOW, LAB = 8787, 8788, 8098; HOST = 'localhost:%d' % SLOW; DELAY = .04
+env = dict(os.environ, DSP_LAB_PAGE=os.path.join(HERE, 'test.html'), DSP_LAB_TUNNEL=TUN)
+bad = []
+def ok(t, x, more=''): print(('ok   ' if x else 'DIFF ') + t, more); x or bad.append(t)
+def lab(): return subprocess.Popen([sys.executable, '-u', 'dsp_lab.py', '--no-browser', '--idle', '2', '--port', str(LAB), '--tcp', '5398', '--dirac', '/tmp/none'], env=env, stdout=open(os.path.join(OUT, 'online.txt'), 'a'), stderr=subprocess.STDOUT)
+def out(): return open(os.path.join(OUT, 'online.txt')).read()
+def server(): return subprocess.Popen([os.environ.get('WRANGLER', 'wrangler'), 'dev', '--port', str(PORT), '--persist-to', os.path.join(D, 'state')], env=dict(os.environ, CI='1', WRANGLER_SEND_METRICS='false'), stdout=open(os.path.join(OUT, 'wrangler.txt'), 'a'), stderr=subprocess.STDOUT, start_new_session=True)
+def stop(q): os.killpg(q.pid, signal.SIGINT); q.wait(20)
+key = lambda pw: hashlib.pbkdf2_hmac('sha256', pw.encode(), ('c-dsp ' + HOST).encode(), 50000).hex()
+def http(path, data=None, **h):
+    try: r = urllib.request.urlopen(urllib.request.Request('http://%s%s' % (HOST, path), data=data, headers=h), timeout=10); return r.status, dict(r.headers)
+    except urllib.error.HTTPError as e: return e.code, dict(e.headers)
+async def web(path, data=None, **h): return await asyncio.get_running_loop().run_in_executor(None, lambda: http(path, data, **h))
+login = lambda pw, **h: web('/login', json.dumps({'k': key(pw)}).encode(), **dict({'Origin': 'http://' + HOST}, **h))
+def rows(): return [json.loads(l) for f in sorted(glob.glob('logs/2*'))[-1:] for l in open(f)]
+class Slow:
+    """A network that takes DELAY each way, and that can be cut."""
+    links, up = set(), True
+    async def one(s, r, w):
+        if not s.up: return w.close()
+        try: r2, w2 = await asyncio.open_connection('localhost', PORT)
+        except OSError: return w.close()
+        s.links |= {w, w2}
+        async def go(a, b):
+            q = asyncio.Queue()
+            async def put():
+                while True:
+                    t, d = await q.get(); await asyncio.sleep(max(0, t - time.time()))
+                    if not d: return b.close()
+                    b.write(d)
+            x = asyncio.ensure_future(put())
+            try:
+                while True:
+                    d = await a.read(65536); q.put_nowait((time.time() + DELAY, d))
+                    if not d: break
+            except ConnectionError: b.close()
+            await x
+        await asyncio.gather(go(r, w2), go(r2, w), return_exceptions=True)
+    def cut(s):
+        for w in list(s.links): w.transport.abort()
+        s.links = set()
+async def until(f, t=20):
+    e = time.time() + t
+    while time.time() < e:
+        x = f()
+        if asyncio.iscoroutine(x): x = await x
+        if x: return x
+        await asyncio.sleep(.1)
+    return False
+async def main():
+    open(os.path.join(OUT, 'online.txt'), 'w').close(); open(os.path.join(OUT, 'wrangler.txt'), 'w').close(); shutil.rmtree('logs', ignore_errors=True)
+    for f in ('medidas.jsonl',): os.path.exists(f) and os.rename(f, f + '.old')
+    W, q, net = server(), lab(), Slow(); er = []; s = await asyncio.start_server(net.one, 'localhost', SLOW)
+    async def ready():
+        try: return (await web('/me'))[0] == 401
+        except OSError: return False
+    try:
+        ok('server starts, closed to strangers', await until(ready, 60))
+        ok('nobody can sign in before the car', (await login('abcdefghij'))[0] == 409)
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            async def page(url, size=(1200, 800)):
+                g = await (await b.new_context(viewport={'width': size[0], 'height': size[1]}, color_scheme='dark')).new_page(); g.on('pageerror', lambda e: er.append(str(e))); g.set_default_timeout(15000); await g.goto(url); return g
+            A = await page('http://localhost:%d/' % LAB); await A.wait_for_function("document.querySelector('#st').textContent.startsWith('Live')"); T = lambda x: A.evaluate('x=>__t(x)', x)
+            await A.click('#nav [data-v=setup]'); st = lambda: A.locator('section.sec', has_text='Online access').inner_text()
+            ok('local only to start with', await A.get_attribute('[data-a=tun][data-v=""]', 'aria-pressed') == 'true' and not os.path.exists(TUN))
+            await A.click('[data-a=tun][data-v="1"]'); await A.fill('#tu', 'https://%s/' % HOST); await A.fill('#tp', 'short'); await A.click('#tf button'); await asyncio.sleep(.4)
+            ok('a short password is refused', 'at least 10' in await A.inner_text('#toast') and not os.path.exists(TUN))
+            await A.fill('#tu', HOST); await A.fill('#tp', ' correct horse '); await A.screenshot(path=os.path.join(OUT, 'online_form.png')); await A.click('#tf button')
+            ok('goes online with the password chosen in the app', await until(lambda: T("tn.st==='on'")), (await st())[-60:])
+            t = open(TUN).read(); ok('the password itself is not kept', 'horse' not in t and key('correct horse') in t and oct(os.stat(TUN).st_mode & 0o777) == '0o600')
+            ok('  nor told to a local page', 'horse' not in await T('JSON.stringify(tn)') and key('correct horse') not in await T('JSON.stringify(tn)'))
+            await A.screenshot(path=os.path.join(OUT, 'online_on.png'))
+            # who gets in
+            ok('wrong password', (await login('wrong horse'))[0] == 401); ok('another site cannot sign in', (await login('correct horse', Origin='https://evil.example'))[0] == 403)
+            c, h = await login('correct horse'); ck = h.get('Set-Cookie', ''); ok('right password', c == 200 and all(x in ck for x in ('__Host-dsp=', 'HttpOnly', 'Secure', 'SameSite=Strict')))
+            v = ck.split(';')[0]; ok('cookie works, a changed one does not', (await web('/me', Cookie=v))[0] == 200 and (await web('/me', Cookie=v[:-1] + ('0' if v[-1] != '0' else '1')))[0] == 401 and (await web('/me', Cookie=v.replace('=1', '=2', 1)))[0] == 401)
+            up = {'Upgrade': 'websocket', 'Connection': 'Upgrade', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13'}
+            ok('no page link without the cookie, or from another site', (await web('/ws', Origin='http://' + HOST, **up))[0] == 401 and (await web('/ws', Origin='https://evil.example', Cookie=v, **up))[0] == 403)
+            ok('another bridge with another password stays out', (await web('/car', Authorization='Bearer ' + key('other password'), **up))[0] == 403 and await T("tn.st") == 'on')
+            # a page from the internet
+            await A.close(); await until(lambda: 'desligado: nenhuma' in out()); ok('no page: USB closed, still online', 'usb     desligado' in out() and out().rstrip().splitlines()[-1].startswith('usb'))
+            G = await page('http://%s/' % HOST, (900, 1100)); await G.fill('#pw', 'nope nope nope'); await G.click('#in button'); ok('the page says the password is wrong', await until(lambda: G.evaluate("document.querySelector('#st').textContent.includes('not the password')")))
+            await G.fill('#pw', 'correct horse'); await G.click('#in button'); ok('and opens with the right one', await until(lambda: G.is_visible('#on'))); ok('  which opens the USB', await until(lambda: out().count('usb     ligado') == 2))
+            ok('measures by itself', await until(lambda: G.evaluate("/enough|slow/.test(document.querySelector('#verdict').textContent)"), 40)); await G.screenshot(path=os.path.join(OUT, 'online_measure.png'), full_page=True)
+            await until(lambda: os.path.exists('medidas.jsonl')); await asyncio.sleep(.3); m = json.loads(open('medidas.jsonl').read().splitlines()[-1])['medidas']; print('    ', {k: v for k, v in m.items() if k != 'browser'})
+            ok('the delay it sees is the one put there', 4000 * DELAY <= m['carro']['meio'] < 4000 * DELAY + 40 and 2000 * DELAY <= m['servidor'] < 2000 * DELAY + 25, '(%d and %d ms)' % (4000 * DELAY, 2000 * DELAY)); ok('the preset comes whole, in one trip', m['preset']['blocos'] == 144 and m['preset']['ms'] < 4000 * DELAY + 400)
+            # only reading
+            n = len(rows()); await G.evaluate("(()=>{const f=(...b)=>Uint8Array.from([...b,b.reduce((a,x)=>a+x,0)&255]);ws.send(f(3,0x42,0));ws.send(f(4,0x25,2,0));ws.send(f(3,0x24,1));ws.send(new Uint8Array([0xfc,1,1,...f(3,0x42,0)]));ws.send(new TextEncoder().encode('\\u00fd').slice(1));for(const[k,o]of[[0xfd,{k:'sav',v:{p:0,f:[],u:[]}}],[0xfb,{on:false}]]){const j=new TextEncoder().encode(JSON.stringify(o));ws.send(Uint8Array.from([k,...j]))}})()"); await asyncio.sleep(1)
+            r = [x for x in rows()[n:] if x['tx'][2:4] in ('42', '25', '24')]; ok('writes from the internet are stopped', len(r) == 4 and all(x['rx'] is None and 'TRAVADO' in x['note'] for x in r)); ok('  and it cannot change the settings', json.load(open(TUN))['on'])
+            # the network goes and comes back
+            await G.click('#keep'); await asyncio.sleep(3); net.up = False; net.cut(); await asyncio.sleep(2); k = await G.inner_text('#st'); net.up = True; ok('says when the link breaks', 'Connecting' in k or 'No internet' in k, k); ok('and comes back by itself', await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Connected to the car.'"), 30)); await asyncio.sleep(2)
+            ok('counts it', 'link broke' in await G.inner_text('#res') and await G.evaluate('drive.gaps.length') == 1); await G.screenshot(path=os.path.join(OUT, 'online_drive.png'), full_page=True); await G.click('#keep')
+            # the bench stops and starts: the page is told, and nothing waits in a queue
+            q.send_signal(2); q.wait(8); ok('car gone: the page is told', await until(lambda: G.evaluate("document.querySelector('#st').textContent.includes('car is not connected')"))); q = lab(); ok('it goes online again by itself after a restart', await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Connected to the car.'"), 30))
+            # change of password
+            A = await page('http://localhost:%d/' % LAB); await A.wait_for_function("document.querySelector('#st').textContent.startsWith('Live')"); await A.click('#nav [data-v=setup]'); await until(lambda: T("tn.n===1")); ok('Setup shows the page that is open from outside', '1 page open' in await st())
+            await A.fill('#tp', 'another horse'); await A.click('#tf button'); ok('new password: the old pages have to sign in again', await until(lambda: G.is_visible('#in')) and (await web('/me', Cookie=v))[0] == 401); c2, h2 = await login('another horse'); v2 = h2.get('Set-Cookie', '').split(';')[0]; ok('  with the new one', (await login('correct horse'))[0] == 401 and c2 == 200 and json.load(open(TUN))['next'] is None)
+            for _ in range(5): c = (await login('guess guess'))[0]
+            ok('after 5 wrong ones it waits', (await login('another horse'))[0] == 429); await A.fill('#tu', HOST); await A.click('#tf button'); ok('  but the car still gets in', await until(lambda: T("tn.st==='on'")))
+            await A.click('[data-a=tun][data-v=""]'); await until(lambda: T('!tn.on')); ok('local only again', json.load(open(TUN))['on'] is False and await T('live()')); await A.click('[data-a=tun][data-v="1"]'); ok('and online with one tap, nothing to type', await until(lambda: T("tn.st==='on'")))
+            # a page that loses the network without a goodbye: its side stays open and silent
+            await G.close(); await until(lambda: T('tn.n===0')); await asyncio.sleep(.5)  # the wrong passwords above still block this address, so the page is made with a cookie from before
+            z = await asyncio.open_connection('localhost', PORT); z[1].write(('GET /ws HTTP/1.1\r\nHost: %s\r\nOrigin: http://%s\r\nCookie: %s\r\n%s\r\n' % (HOST, HOST, v2, ''.join('%s: %s\r\n' % i for i in up.items()))).encode()); ok('a page opens and goes silent', await until(lambda: T('tn.n===1'))); t = time.time(); ok('it is dropped', await until(lambda: T('tn.n===0'), 45) and time.time() - t > 15, '(after %d s)' % (time.time() - t)); z[1].close()
+            H = await b.new_context(viewport={'width': 390, 'height': 800}, color_scheme='dark'); g = await H.new_page(); await g.goto('http://localhost:%d/' % LAB); await g.wait_for_timeout(1500); await g.click('#nav [data-v=setup]'); await g.wait_for_timeout(400); await g.locator('#tu').scroll_into_view_if_needed(); await g.screenshot(path=os.path.join(OUT, 'online_phone.png'))
+            ok('nothing wider than a phone', await g.evaluate("document.querySelector('#view').scrollWidth<=innerWidth"))
+            print('errors', er)
+        ok('no error in the bench', 'Traceback' not in out() and 'exception' not in out().lower())
+    finally:
+        q.poll() is None and (q.send_signal(2), q.wait(8)); s.close(); net.cut(); stop(W); shutil.rmtree(D, ignore_errors=True)
+        for f in ('medidas.jsonl',): os.path.exists(f + '.old') and os.replace(f + '.old', f)
+    print('ALL OK' if not bad and not er else 'PROBLEMS: %s' % bad)
+asyncio.run(main())

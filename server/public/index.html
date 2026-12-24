@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>DSP link test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#1a1c1d;--field:#101213;--up:#2a2d2e;--ink:#f4f5f4;--dim:#a3aaa8;--line:#3a3e3f;--ok:#83cf57;--no:#ff5a48}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#fff;--field:#e8ebe9;--up:#eceeed;--ink:#15181a;--dim:#566060;--line:#d3d8d5;--ok:#3a7d1c;--no:#cf2417}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px}p{margin:0;max-width:62ch}.note{color:var(--dim);font-size:16px}
+form,.row{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}
+input{flex:1 1 260px;min-height:52px;padding:0 14px;border:0;border-radius:8px;background:var(--field);color:inherit;font:inherit}
+button,a.b{min-height:52px;padding:0 20px;border:0;border-radius:8px;background:var(--up);color:inherit;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+button.pri{background:var(--ink);color:var(--bg)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#verdict{font-size:26px;line-height:1.2;font-weight:600;margin:26px 0 4px}.ok{color:var(--ok)}.no{color:var(--no)}
+dl{margin:18px 0 0;border-top:1px solid var(--line)}dl>div{display:grid;grid-template-columns:1fr auto;gap:0 20px;padding:12px 0;border-bottom:1px solid var(--line)}
+dt{font-weight:600}dd{margin:0;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right;grid-column:2;grid-row:1/3;align-self:center}dd small{font-size:16px;color:var(--dim);font-weight:400}
+dl p{grid-column:1}
+</style></head><body><main>
+<h1>DSP link test</h1>
+<p class="note" id="st" role="status">Opening.</p>
+<form id="in" hidden><input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password"><button class="pri">Open</button></form>
+<section id="on" hidden>
+<p id="verdict" role="status"></p><p class="note" id="why"></p>
+<div class="row"><button class="pri" id="go">Measure</button><button id="keep" aria-pressed="false">Measure while driving</button><a class="b" href="app">See the app, simulated</a></div>
+<dl id="res"></dl>
+</section>
+</main><script>
+// Measures what the app will feel like through the server: how long the car takes to answer, and how long a whole preset takes to read.
+// It only reads. The numbers are also written by the bridge in the car, in medidas.jsonl.
+const $=x=>document.querySelector(x),say=t=>$('#st').textContent=t,LIM=[200,600];
+const seal=(...b)=>[...b,b.reduce((a,x)=>a+x,0)&255],STATE=seal(5,5,0xff,0xd8,4);
+const PRESET=[seal(4,8,1,59),...Array(134).fill(seal(4,8,129,59)),seal(4,8,2,59),...Array(8).fill(seal(4,8,130,59))].flat();
+let ws=null,wait=1000,car=false,dsp=false,seq=Math.random()*65535|0,first=0,beat=0,heard=0,busy=false,pong=null,drive=null,broke=0;const asked=new Map();
+const nap=t=>new Promise(r=>setTimeout(r,t)),mid=(a,p=.5)=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.ceil(p*s.length)-1)]},ms=x=>x===undefined?'–':x<10?x.toFixed(1):Math.round(x);
+async function key(pw){const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(pw.trim().normalize('NFC')),'PBKDF2',false,['deriveBits']);
+ return[...new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:e.encode('c-dsp '+location.host),iterations:50000},k,256))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function signIn(t){$('#in').hidden=false;$('#on').hidden=true;say(t);$('#pw').focus()}
+$('#in').onsubmit=async e=>{e.preventDefault();const b=$('#in button');b.disabled=true;say('Checking.');
+ try{const r=await fetch('login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:await key($('#pw').value)})});
+  if(r.ok){$('#pw').value='';$('#in').hidden=true;open()}else say({401:'That is not the password. It is the one chosen in Setup, Online access.',409:'No car has used this server yet. Turn on Online access in the app, in Setup, and come back.',429:'Too many wrong passwords. Try again in 15 minutes.'}[r.status]||'The server gave an error ('+r.status+').')}
+ catch{say('The server does not answer. Check the internet connection.')}b.disabled=false};
+async function start(){try{const r=await fetch('me',{cache:'no-store'});if(r.ok)open();else signIn('Type the password chosen in the app, in Setup, Online access.')}catch{say('No internet. Trying again.');setTimeout(start,3000)}}
+function show(){const ready=car&&dsp&&ws?.readyState===1;$('#on').hidden=false;$('#go').disabled=!ready||busy||!!drive;$('#keep').disabled=!ready&&!drive||busy;say(ws?.readyState!==1?'Connecting to the server.':!car?'The server is here, but the car is not connected to it.':!dsp?'The car is here. Waiting for the DSP.':'Connected to the car.');return ready}
+function open(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');ws.binaryType='arraybuffer';show();
+ ws.onopen=()=>{wait=1000;heard=Date.now();clearInterval(beat);beat=setInterval(()=>{if(Date.now()-heard>15000)return ws.close();if(!pong&&ws.readyState===1)ws.send('ping')},5000);if(broke&&drive){drive.gaps.push(Date.now()-broke)}broke=0;show()};
+ ws.onmessage=e=>{heard=Date.now();if(typeof e.data==='string'){if(e.data==='pong'){pong?.();return}car=!!JSON.parse(e.data).car;if(!car)dsp=false;return void show()}
+  const u=new Uint8Array(e.data);if(u[0]===0xfb){dsp=!!JSON.parse(new TextDecoder().decode(u.subarray(1))).dsp;if(show()&&!first){first=performance.now();run()}return}
+  if(u[0]===0xfc){const k=u[1]<<8|u[2],f=asked.get(k);if(!f)return;asked.delete(k);let n=0;for(let i=3;i<u.length;i+=1+u[i])if(u[i])n++;f(n)}};
+ ws.onclose=e=>{clearInterval(beat);car=dsp=false;broke=broke||Date.now();for(const f of asked.values())f(0);asked.clear();if(e.code===4001)return signIn('The password changed. Type the new one.');show();setTimeout(start,wait);wait=Math.min(10000,wait*2)}}
+// One numbered message with any number of frames, one answer. An answer that comes after the time is up has a number nobody waits for
+function ask(b,limit=8000){return new Promise(r=>{if(ws?.readyState!==1||!car)return r(null);const k=seq=seq+1&65535,t=performance.now(),x=setTimeout(()=>{asked.delete(k);r(null)},limit);asked.set(k,n=>{clearTimeout(x);r(n?{t:performance.now()-t,n}:null)});ws.send(Uint8Array.from([0xfc,k>>8,k&255,...b]))})}
+function ping(){return new Promise(r=>{const t=performance.now(),x=setTimeout(()=>{pong=null;r(null)},5000);pong=()=>{clearTimeout(x);pong=null;r(performance.now()-t)};ws.send('ping')})}
+const rows=R=>$('#res').innerHTML=R.map(([t,n,v,u])=>`<div><dt>${t}</dt><p class="note">${n}</p><dd>${v} <small>${u}</small></dd></div>`).join('');
+function verdict(a,lost){if(!a.length)return;const m=mid(a),p=mid(a,.95),ok=m<=LIM[0]&&p<=LIM[1]&&lost<=a.length/50;$('#verdict').textContent=ok?'Fast enough for the app':'Too slow for the app';$('#verdict').className=ok?'ok':'no';$('#why').textContent=`The aim: half of the answers within ${LIM[0]} ms, and 95 out of 100 within ${LIM[1]} ms.`}
+const tell=o=>{if(ws?.readyState===1){const j=new TextEncoder().encode(JSON.stringify({res:o})),b=new Uint8Array(j.length+1);b[0]=0xfb;b.set(j,1);ws.send(b)}};
+const times=(a,lost)=>[['The car answers','Middle value of '+a.length+' questions. This is the wait after a tap.',ms(mid(a)),'ms'],['Slowest of 95 in 100','The answers you will notice when the network is worse.',ms(mid(a,.95)),'ms'],['Slowest of all',lost?`${lost} got no answer.`:'Every question got an answer.',ms(Math.max(...a)),'ms']];
+async function run(){if(busy||drive)return;busy=true;$('#verdict').textContent='Measuring';$('#verdict').className='';$('#why').textContent='It takes a few seconds.';show();
+ const P=[],A=[],B=[];let lost=0,n=0;
+ for(let i=0;i<15&&car;i++){const t=await ping();if(t!==null)P.push(t);await nap(40)}
+ for(let i=0;i<60&&car;i++){const x=await ask(STATE);x?A.push(x.t):lost++;await nap(40)}
+ for(let i=0;i<3&&car;i++){const x=await ask(PRESET,20000);if(x){B.push(x.t);n=x.n}}
+ let page,kb;try{const t=performance.now(),d=await(await fetch('app',{cache:'no-store'})).arrayBuffer();page=performance.now()-t;kb=d.byteLength/1024}catch{}
+ busy=false;show();if(!A.length){$('#verdict').textContent='The car did not answer';$('#verdict').className='no';$('#why').textContent='';return}
+ verdict(A,lost);rows([...times(A,lost),['The server alone answers','The part of the wait between this browser and the server.',ms(mid(P)),'ms'],['A whole preset is read',n===144?'All 144 pieces, in one message.':`${n} of 144 pieces came back.`,ms(mid(B)),'ms'],['The app is downloaded',kb?Math.round(kb)+' kB before compression.':'The app is not on this server.',ms(page),'ms'],['From opening this page to the car','The first time this page loaded.',(first/1000).toFixed(1),'s']]);
+ tell({carro:{meio:ms(mid(A)),p95:ms(mid(A,.95)),max:ms(Math.max(...A)),n:A.length,perdidas:lost},servidor:ms(mid(P)),preset:{ms:ms(mid(B)),blocos:n},app:ms(page),abrir:Math.round(first),browser:navigator.userAgent})}
+$('#go').onclick=run;
+$('#keep').onclick=async()=>{const b=$('#keep');if(drive){drive.stop=true;return}const D=drive={a:[],lost:0,gaps:[],t:Date.now()};let said=Date.now();b.setAttribute('aria-pressed','true');b.textContent='Stop';show();
+ const sum=()=>({conduzir:{minutos:+((Date.now()-D.t)/60000).toFixed(1),meio:ms(mid(D.a)),p95:ms(mid(D.a,.95)),max:ms(Math.max(...D.a)),n:D.a.length,perdidas:D.lost,cortes:D.gaps.length,maiorCorte:Math.round(Math.max(0,...D.gaps)/100)/10}});
+ while(!D.stop){if(car&&dsp){const x=await ask(STATE);x?D.a.push(x.t):D.lost++}if(D.a.length){verdict(D.a,D.lost);rows([...times(D.a,D.lost),['Times the link broke',D.gaps.length?`The longest took ${(Math.max(...D.gaps)/1000).toFixed(1)} s to come back.`:'It never broke.',D.gaps.length,''],['Measuring for','Leave this page open.',((Date.now()-D.t)/60000).toFixed(1),'min']])}
+  if(Date.now()-said>60000&&D.a.length){said=Date.now();tell(sum())}await nap(500)}
+ if(D.a.length)tell(sum());drive=null;b.setAttribute('aria-pressed','false');b.textContent='Measure while driving';show()};
+start();
+</script></body></html>
