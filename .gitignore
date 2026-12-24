@@ -1,0 +1,12 @@
+# files saved by the official miniDSP plugin: used by the fake DSP and the tests, not kept here
+factory.xml
+tune.xml
+# what the bench writes while it runs
+logs/
+fake_state.json
+learned.json
+tests/out/
+__pycache__/
+.DS_Store
+# built by src/make.py
+tests/test.html
