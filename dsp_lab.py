@@ -9,7 +9,7 @@
 
 A app abre em http://localhost:8080. Ctrl+C para sair. As tramas ficam em logs/.
 """
-import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, struct, subprocess, sys, time, webbrowser
+import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, struct, subprocess, sys, time, urllib.parse, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(HERE, "logs")
@@ -154,11 +154,96 @@ def peak(f, g, q):
     return [(1 + al * a) / n, -2 * c / n, (1 - al * a) / n, 2 * c / n, -(1 - al / a) / n]
 
 
+# ---------- Dirac Live projects: the measurements, which the DSP does not keep ----------
+Q = lambda x: x.encode("utf-16-be")
+
+
+class Projects:
+    def __init__(self, folder):
+        self.folder = os.path.expanduser(folder or "")
+
+    def files(self):
+        """(path, names it goes by, time of the last save), newest first. The autosave is there for the session that was never saved by hand."""
+        r = []
+        for f in glob.glob(os.path.join(glob.escape(self.folder), "*.liveproject")) + glob.glob(os.path.join(glob.escape(self.folder), "autosave", "*.liveproject")) if self.folder else []:
+            try:
+                with open(f, "rb") as h:
+                    d = h.read(400)
+                n = int.from_bytes(d[4:8], "big")
+                auto = os.path.basename(os.path.dirname(f)) == "autosave"
+                r.append((f, set() if auto else {os.path.splitext(os.path.basename(f))[0].strip().lower(), d[8:8 + n].decode("utf-16-be", "replace").strip().lower() if n < 390 else ""} - {""}, os.path.getmtime(f)))
+            except OSError:
+                pass
+        return sorted(r, key=lambda x: -x[2])
+
+    def match(self, name, when):
+        """The project of a session of the DSP: same name, or else saved within half a day of it. when: seconds, 0 if not known."""
+        F = self.files()
+        near = lambda x: abs(x[2] - when) if when else 0
+        same = [x for x in F if name.strip().lower() in x[1]]
+        if same:
+            return min(same, key=near)
+        close = [x for x in F if when and near(x) < 43200]
+        return min(close, key=near) if close else None
+
+    @staticmethod
+    def cut(path):
+        """Only what the app needs of a project of 20 MB: its name, the channels and the measurements."""
+        with open(path, "rb") as h:
+            d = h.read()
+        a, b, c = d.find(Q("C-DSP-8x12-DL"), 400), d.find(Q("measurement::measuredRes_pos")), d.rfind(Q("FilterDesign"))
+        return d[:400] + (d[a - 4:min(a + 1000, b - 4 if b > a else len(d))] if a > 0 else b"") + (d[b - 4:c if c > b else len(d)] if b > 0 else b"")
+
+    @staticmethod
+    def average(d):
+        """Power average of the positions, by channel, at 61 frequencies: [[dB...]...]. For the made-up filter of the fake DSP."""
+        S, i, pat = {}, 0, Q("measurement::measuredRes_pos")
+        while True:
+            i = d.find(pat, i)
+            if i < 4:
+                break
+            e = i + int.from_bytes(d[i - 4:i], "big")
+            c, n = int(d[i:e].decode("utf-16-be").rsplit("ch", 1)[1]), int.from_bytes(d[e + 8:e + 12], "big")
+            if n > 65536 or e + 16 + 16 * n > len(d) or d[e + 12 + 8 * n:e + 16 + 8 * n] != d[e + 8:e + 12]:
+                i = e
+                continue
+            f, v = struct.unpack(">%dd" % n, d[e + 12:e + 12 + 8 * n]), struct.unpack(">%dd" % n, d[e + 16 + 8 * n:e + 16 + 16 * n])
+            acc = S.setdefault(c, [[0.0, 0] for _ in range(61)])
+            for x, y in zip(f, v):
+                k = round(math.log(x / 20) / math.log(1000) * 60) if x > 15 else -1
+                if 0 <= k < 61:
+                    acc[k][0] += 10 ** (y / 10)
+                    acc[k][1] += 1
+            i = e
+        return [[10 * math.log10(a / n + 1e-30) if n else -99 for a, n in S[c]] for c in sorted(S)]
+
+
+def gain_db(q, f):
+    """Level of one biquad (b0 b1 b2 -a1 -a2) at f, in dB."""
+    z = complex(math.cos(2 * math.pi * f / 48000), -math.sin(2 * math.pi * f / 48000))
+    return 20 * math.log10(abs((q[0] + q[1] * z + q[2] * z * z) / (1 - q[3] * z - q[4] * z * z)) + 1e-12)
+
+
+def flatten(V):
+    """Twelve peaking filters that bring a measured curve nearer to a gentle slope, where the speaker plays. A stand-in: this is not how Dirac works."""
+    F = [20 * 1000 ** (k / 60) for k in range(61)]
+    band = [k for k in range(61) if V[k] > max(V) - 15]
+    mid = sorted(V[k] for k in band)[len(band) // 2]
+    err, out = {k: V[k] - mid - 2.5 + 5 * k / 60 for k in band}, []
+    for _ in range(12):
+        k = max(band, key=lambda k: abs(err[k]) if err[k] > 0 else abs(err[k]) * 0.6)
+        q = peak(F[k], max(-9, min(4, -err[k])), 3)
+        out.append(q)
+        for j in band:
+            err[j] += gain_db(q, F[j])
+    return out
+
+
 # ---------- Fake DSP ----------
 class Fake:
     title = "DSP falso"
 
-    def __init__(self):
+    def __init__(self, projects=None):
         self.mem = bytearray(65536)
         self.big = {}
         self.sets = [dict(FACTORY) for _ in range(4)]
@@ -187,10 +272,14 @@ class Fake:
                 b.update({int(k): bool(v) for k, v in x.items()})
         except (OSError, ValueError, KeyError):
             pass
-        # What Dirac Live leaves in each preset, in its two formats. Invented, and the names say so
-        when = (1766577600).to_bytes(8, "big")
+        # What Dirac Live leaves in presets 1 and 2, in its two formats. With Dirac Live projects on this computer, preset 1 takes the name of the
+        # newest one, so that its measurement shows. The filter is always made up here, and the description says so.
+        P = [x for x in projects.files() if x[1]] if projects else []
+        self.project = P[0][0] if P else None
+        name, when = (os.path.splitext(os.path.basename(P[0][0]))[0], int(P[0][2])) if P else ("Exemplo", 1766577600)
         m[0xF000:0xF400] = bytes(1024)
-        for at, x in ((0xF000, b"\x10\x01\0Exemplo\0Inventado pelo DSP falso\0" + when), (0xF100, b"\x01Exemplo 2\0\0" + when)):
+        for at, x in ((0xF000, b"\x10\x01\0" + name.encode()[:33] + b"\0Filtro inventado pelo DSP falso\0" + when.to_bytes(8, "big")),
+                      (0xF100, b"\x01Exemplo 2\0Filtro inventado pelo DSP falso\0" + (1766577600).to_bytes(8, "big"))):
             m[at:at + len(x)] = x
 
     def dirac(self, slot):
@@ -200,6 +289,10 @@ class Fake:
             return {}
         if slot not in self.dcache:
             w, fl = {}, lambda x: struct.pack("<f", x)
+            try:
+                A = Projects.average(Projects.cut(self.project)) if self.project and slot == 0 else []
+            except (OSError, ValueError, ArithmeticError, IndexError):
+                A = []
             for c in range(8):
                 b = 1976 + 833 * c
                 w.update({b + 3: fl(-c / 2), b + 6: struct.pack("<i", 12 * c)})
@@ -207,7 +300,11 @@ class Fake:
                 fir[24] = 0.1 * (slot + 1)
                 w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
                 # a cut of 6 dB and a boost of 3 dB, Q 2, an octave higher for each channel; the other 28 biquads are not in use
-                iir = [peak(60 * 2 ** c, -6, 2), peak(180 * 2 ** min(c, 6), 3, 2)] + [[0.0] * 5] * 28
+                iir = [peak(60 * 2 ** c, -6, 2), peak(180 * 2 ** min(c, 6), 3, 2)]
+                if c < len(A):  # one that suits the measurement of the project
+                    iir, fir[24] = flatten(A[c]), 0.0
+                    w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
+                iir += [[0.0] * 5] * (30 - len(iir))
                 w.update({b + 12 + 5 * i + k: fl(x) for i, q in enumerate(iir) for k, x in enumerate(q)})
             self.dcache[slot] = w
         return self.dcache[slot]
@@ -446,6 +543,7 @@ class Hub:
         self.dsp, self.write, self.cap, self.clients, self.apps, self.echo, self.notes = dsp, write, cap, set(), set(), True, {}
         self.is_open, self.gate, self.idle, self.bye, self.socks = False, None, 10, None, set()
         self.coming = 0  # clients waiting for the link to open
+        self.projects = Projects(None)
         os.makedirs(LOGS, exist_ok=True)
         self.path = os.path.join(LOGS, time.strftime("%Y-%m-%d_%H%M%S.jsonl"))
         self.log = open(self.path, "w")
@@ -595,6 +693,21 @@ class Hub:
             key = base64.b64encode(hashlib.sha1((h["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
             w.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % key).encode())
             return await self.socket(r, w)
+        if path.startswith("/dirac?"):  # the measurement of a Dirac session, from the Dirac Live projects on this computer
+            q = urllib.parse.parse_qs(path[7:])
+            try:
+                x = self.projects.match(q.get("n", [""])[0], float(q.get("t", ["0"])[0]) / 1000)
+                body = self.projects.cut(x[0]) if x else b""
+            except (OSError, ValueError):
+                x, body = None, b""
+            w.write(("HTTP/1.1 %s\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\nX-Saved: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                     % ("200 OK" if x else "404 Not Found", len(body), x[2] * 1000 if x else 0)).encode() + body)
+            print("dirac   medicoes: " + (os.path.basename(x[0]) if x else "nenhum projeto para esta sessao"))
+            try:
+                await w.drain()
+            except ConnectionError:
+                pass
+            return w.close()
         page = os.environ.get("DSP_LAB_PAGE") or os.path.join(HERE, "index.html")  # the tests serve tests/test.html
         body, st = (open(page, "rb").read(), "200 OK") if path.split("?")[0] == "/" and os.path.exists(page) else (b"Nada aqui.", "404 Not Found")
         w.write(("HTTP/1.1 %s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % (st, len(body))).encode() + body)
@@ -732,7 +845,8 @@ async def main(o):
     real = o.mode == "real"
     if o.reset and os.path.exists(STATE):
         os.remove(STATE)
-    dsp = Real(o.helper) if real else Fake()
+    projects = Projects(o.dirac)
+    dsp = Real(o.helper) if real else Fake(projects)
     dsp.no08 = o.no08
     hub = Hub(dsp, o.write, o.cap)
     hub.echo = not o.no_echo
@@ -742,7 +856,7 @@ async def main(o):
         sys.exit("A porta %d ja esta em uso. Experimenta --port 8081." % o.port)
     if real:
         dsp.find()
-    hub.idle = o.idle
+    hub.idle, hub.projects = o.idle, projects
     ip, tcp = lan_ip(), None
     host = (ip if real else "127.0.0.1")
     if host:
@@ -777,6 +891,7 @@ if __name__ == "__main__":
     ap.add_argument("--lan", action="store_true", help="deixa abrir a app noutros aparelhos da mesma rede")
     ap.add_argument("--reset", action="store_true", help="fake: volta ao estado de fabrica")
     ap.add_argument("--idle", type=float, default=10, help="segundos sem paginas ate largar o USB")
+    ap.add_argument("--dirac", default="~/Dirac/projects", help="pasta dos projetos do Dirac Live, para as medicoes (so leitura)")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--helper", help="real: caminho do auxiliar MiniDsp")
     ap.add_argument("--tcp", type=int, default=PORT, help=argparse.SUPPRESS)

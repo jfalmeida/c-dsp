@@ -121,7 +121,7 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
   - `lis`: preset, saídas em solo, saídas a ouvir sem EQ.
   - `set`: definições comuns, hoje só `hold` (segundos de espera antes de gravar).
   - `m0` a `m3`, uma por preset: nome do preset; por entrada, nome e ligações de par; por saída, nome, tipo de altifalante, distância, ligações de par e a frequência/Q das bandas de EQ a 0 dB. Leva a hora da edição; ganha a mais recente.
-  - `mea`: a média das medições de um projeto do Dirac Live, por canal. Tem cerca de 4,5 kB: a ponte tem de aceitar mensagens WebSocket desse tamanho. Ganha a mais recente.
+  - `d0` a `d3`, uma por preset: a média das medições do projeto do Dirac Live, por canal, e a sessão a que pertence. Cada uma tem cerca de 4,5 kB: a ponte tem de aceitar mensagens WebSocket desse tamanho. Ganha a mais recente. Substituem a antiga `mea`.
   - `sav`: tramas prontas a enviar quando a última página sair. `f` = o que toca e ainda não está na flash (`C0`); `u` = o que desfaz um solo ou um "sem EQ" (`A0`); `p` = preset.
 
 ## Ligação USB a pedido (requisitos para o ESP32; feito e testado no `dsp_lab.py` com DSP falso, 24/12/2026)

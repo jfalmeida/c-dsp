@@ -44,10 +44,8 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
 
-- Setup shows the Dirac Live session saved in each preset (name, date), read from the DSP and never written.
-- The app can open a Dirac Live project (`.liveproject`) and draw what the microphone measured behind the filters of each speaker. The file is read in the browser. Only the averages are kept, and the open pages share them.
-
-- It also reads back the correction filters Dirac Live left in the DSP and draws them with the measurement. Read only. This needs the ESP32: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
+- The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. Reading the filter needs the ESP32: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
+- The measurement is not in the DSP. The bench looks for it in the Dirac Live projects of the computer (`--dirac`, default `~/Dirac/projects`, read only), or a `.liveproject` is opened by hand. Only the averages are kept, and the open pages share them.
 - The bench opens the USB link with the first page and closes it 10 seconds after the last one (`--idle`), saving first what was still to be saved. The ESP32 has to do the same: the DSP firmware can hang if the link is up and nobody reads it.
 
 The details are in `docs/protocolo-usb.md`.

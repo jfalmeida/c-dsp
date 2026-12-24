@@ -163,8 +163,15 @@ O último bloco está cifrado pela Dirac e não foi aberto; será onde está o f
 
 ### Na app
 
-- **Setup, Dirac Live**: nome, data e descrição da sessão de cada preset, lidos uma vez ao ligar (oito tramas `05`, duas por slot, 59 bytes cada).
-- **Abrir um projeto do Dirac**: lê o `.liveproject` no browser e guarda só a média de cada canal, 121 pontos com 1/6 de oitava. A curva aparece fina, por trás dos filtros do altifalante que esse canal alimenta, com a mediana da zona útil nos 0 dB. As outras páginas recebem-na pela nota `mea`.
+Página **Dirac**, por preset (trocar de preset troca também o filtro do Dirac). Enche-se sozinha, sem botões:
+
+- **Filtro**: lido do DSP em segundo plano, uma vez por sessão do Dirac. O cabeçalho (nome, data) serve para saber se mudou.
+- **Medido**: não está no DSP. O `dsp_lab.py` procura o projeto em `~/Dirac/projects` (`--dirac`): primeiro pelo nome da sessão, depois pelo que foi gravado a menos de 12 h da data dela, incluindo o autosave. Sem projeto, abre-se à mão. A app guarda só a média de cada canal, 121 pontos com 1/6 de oitava.
+- **Resultado esperado**: medido + filtro, calculado na app. Não é a previsão que o Dirac Live mostra.
+
+O medido aparece alinhado com a mediana da zona útil nos 0 dB, também por trás dos filtros de cada altifalante no Tune. Se a sessão do DSP mudar, a medição antiga deixa de contar.
+
+No DSP falso, o preset 1 fica com o nome do projeto mais recente do computador e um filtro inventado a partir da medição. Não é o do Dirac, e a página diz isso.
 
 ## Porque é que o Dirac Live só vê o DSP pelo plugin
 
