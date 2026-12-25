@@ -1,0 +1,46 @@
+#!/bin/bash
+# Runs the official minidsp_dirac with its USB going through usbnet.
+#   ./dirac.sh fake       simulated DSP: shows that the program loads the piece and talks through it. Dirac Live will not accept it
+#   ./dirac.sh usb        the DSP on the USB of this Mac, through usbnet and usbhost. Close the plugin and dsp_lab.py first
+#   ./dirac.sh ADDRESS    the DSP behind an ESP32 at that address
+# Works on a copy, in build/. The copy is signed again on this Mac, because the original does not let anything be loaded into it. The plugin in
+# Applications is not changed. PLUGIN=path/to/C-DSP-8x12-DL.app if it is not in Applications.
+set -u
+cd "$(dirname "$0")" || exit 1
+mode=${1:-}
+[ -z "$mode" ] && { sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 1; }
+[ "$(uname)" = Darwin ] || { echo "This only runs on a Mac."; exit 1; }
+xcode-select -p >/dev/null 2>&1 || { echo "Apple's command line tools are missing. Run: xcode-select --install"; exit 1; }
+app=${PLUGIN:-$(find /Applications "$HOME/Applications" -maxdepth 4 -name 'C-DSP-8x12-DL.app' 2>/dev/null | head -1)}
+prog="$app/Contents/Resources/add/minidsp_dirac"
+[ -f "$prog" ] || { echo "The plugin was not found. Say where it is: PLUGIN=/path/C-DSP-8x12-DL.app $0 $mode"; exit 1; }
+pgrep -x minidsp_dirac >/dev/null && { echo "minidsp_dirac is already running. Close Dirac Live and the plugin first."; exit 1; }
+
+mkdir -p build
+set -e
+clang -arch x86_64 -O2 -dynamiclib usbnet.c -o build/usbnet.dylib -framework CoreFoundation -framework IOKit
+clang -O2 usbhost.c -o build/usbhost -framework CoreFoundation -framework IOKit
+cat "$prog" > build/minidsp_dirac
+chmod +x build/minidsp_dirac
+codesign --force --sign - build/usbnet.dylib
+codesign --force --sign - build/minidsp_dirac
+set +e
+
+host=
+trap '[ -n "$host" ] && kill "$host" 2>/dev/null' EXIT
+trap 'exit 130' INT TERM
+to=127.0.0.1:5334
+case $mode in
+  fake) python3 -u fakehost.py > build/host.log 2>&1 & host=$! ;;
+  usb) ./build/usbhost > build/host.log 2>&1 & host=$! ;;
+  *) to=$mode ;;
+esac
+if [ -n "$host" ]; then
+  sleep 1
+  kill -0 "$host" 2>/dev/null || { cat build/host.log; host=; exit 1; }
+fi
+: > build/usb.log
+echo "Starting minidsp_dirac. When it says it is connected to the DSP, open Dirac Live. Ctrl+C to stop."
+echo "Logs: build/program.log, build/usb.log (commands and sizes only), build/host.log"
+shift
+USBNET=$to USBNET_LOG="$PWD/build/usb.log" DYLD_INSERT_LIBRARIES="$PWD/build/usbnet.dylib" ./build/minidsp_dirac "$@" 2>&1 | tee build/program.log

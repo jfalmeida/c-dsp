@@ -20,3 +20,5 @@ server/public/index.html
 .wrangler/
 node_modules/
 backup/
+# local copy of the official program: never here
+dirac/build/
