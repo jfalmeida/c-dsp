@@ -44,8 +44,9 @@ setInterval(() => {
     if (!w) total = 0;
   }
   if (document.hidden) return;
-  // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish
-  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !uns && !pl && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return sleep();
+  // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish.
+  // What is not saved yet is saved first
+  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
@@ -567,25 +568,23 @@ document.addEventListener('change', e => {
   if (t.id === 'cap') {
     S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
     if (S.vol > S.cap) setVol(S.cap);
-    save();
+    setS();
     render();
   }
   if (t.id === 'hold') {
     S.hold = clamp(Math.round(nv), 0, 600);
-    note('set', { hold: S.hold, nap: S.nap });
-    save();
+    setS();
     if (dev) plan(true);
     render();
   }
   if (t.id === 'nap') {
     S.nap = nv > 0 ? clamp(Math.round(nv), 10, 3600) : 0;
-    note('set', { hold: S.hold, nap: S.nap });
-    save();
+    setS();
     render();
   }
   if (t.id === 'guard') {
     S.guard = clamp(nv, 500, 10000);
-    save();
+    setS();
     render();
   }
   if (d.h) {
@@ -875,7 +874,10 @@ function boot(h) {
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
   if (location.protocol === 'http:') S.host = location.host; // the page comes from the bridge itself
-  if (S.guard === 2000) S.guard = 5000; // the first default, for other tweeters
+  if (!S.g2) {
+    if (S.guard === 5000) S.guard = 2000; // the default for one day
+    S.g2 = true;
+  }
   if (!Array.isArray(S.own)) S.own = [0, 1, 2, 3].map(i => (S.sg?.[i] ? 1 : 0));
   S.cfg.forEach(c => c.ins.forEach(s => [s.hp, s.lp].forEach(x => XI[x.t] || (x.t = 'LR_4')))); // an input has room for two biquads
   S.vol = cur = Math.min(S.vol, S.cap);

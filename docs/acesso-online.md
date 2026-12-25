@@ -55,9 +55,10 @@ Iguais na rede local e pelo servidor. O primeiro byte diz o que é; abaixo de `F
 ## Regras das páginas
 - Sem DSP ou sem ligação, os comandos ficam bloqueados. Também enquanto a página lê o preset.
 - Uma página escondida desliga-se ao fim de 30 s e volta a ligar-se quando aparece. O DSP não fica com o USB ligado por causa de um telemóvel no bolso.
-- Uma página visível em que ninguém toca durante 2 minutos larga o DSP ("Paused") e volta ao primeiro toque. O tempo muda-se em Setup > Pause (0 = nunca) e é comum a todas (nota `set`, campo `nap`). Não acontece com um solo ou "sem EQ" ligado, porque esses acabam quando a página sai.
+- Uma página visível em que ninguém toca durante 2 minutos larga o DSP ("Paused") e volta ao primeiro toque. O tempo muda-se em Setup > Pause (0 = nunca) e é comum a todas (nota `set`, campo `nap`). Se houver alterações por gravar, grava-as primeiro. Não acontece com um solo ou "sem EQ" ligado, porque esses acabam quando a página sai.
 - Sem mexer durante 5 minutos, as perguntas periódicas pelo servidor passam a uma por segundo.
 - Mudar para um preset que este browser nunca leu: sem som até o ler, e pergunta antes de tocar se um tweeter estiver sem proteção.
+- Definições comuns a todas as páginas, na nota `set`: `hold`, `nap`, `cap` (volume máximo), `guard` (corte mínimo dos tweeters) e `t`, a hora da mudança. Ganha a mais recente; se a ponte a perder, uma página que a tenha volta a enviá-la.
 - Undo só desfaz o que esta página fez.
 
 ## Segurança

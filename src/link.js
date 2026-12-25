@@ -17,7 +17,7 @@ const fresh = () => ({
   src: 0,
   dirac: true,
   cap: -10,
-  guard: 5000,
+  guard: 2000,
   tab: 'listen',
   ch: -1,
   sect: 'xo',
@@ -471,6 +471,7 @@ function begin() {
   prT = '';
   lsS = '';
   lisB = false;
+  setR = false;
   mR = [];
   fla = null;
   S.hw.dsp = S.hw.id = 0;
@@ -941,6 +942,7 @@ function got(w, by, qt) {
   } else {
     sync0();
     said();
+    if (!setR && S.setT) pubS();
     for (let p = 0; p < 4; p++) {
       if (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p]) pub(p);
       if (S.mea[p] && !meaR[p]) note('d' + p, S.mea[p]);
@@ -989,6 +991,14 @@ let again_ = false, // read once more when the reading under way ends
   lsS = '',
   lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
+// Saving, Pause and Limits are the same on every page. The bridge passes them on, and the newest wins: a page that was away with newer ones says so
+let setR = false;
+const pubS = () => note('set', { hold: S.hold, nap: S.nap, cap: S.cap, guard: S.guard, t: S.setT });
+function setS() {
+  S.setT = Date.now();
+  pubS();
+  save();
+}
 function said() {
   if (!live() || !dev) return;
   const v = lisV(),
@@ -1009,17 +1019,20 @@ function noted(u) {
     k = m.k;
   if (!v) return;
   if (k === 'set') {
-    if (v.hold >= 0 && v.hold <= 600 && v.hold !== S.hold) {
-      S.hold = v.hold;
-      save();
-      if (dev) plan();
-      softR();
-    }
-    if (v.nap >= 0 && v.nap <= 3600 && v.nap !== S.nap) {
-      S.nap = v.nap;
-      save();
-      softR();
-    }
+    setR = true;
+    if ((v.t || 0) < (S.setT || 0)) return pubS();
+    S.setT = v.t || 0;
+    let ch = false;
+    for (const [n, lo, hi] of [['hold', 0, 600], ['nap', 0, 3600], ['cap', -40, 0], ['guard', 500, 10000]])
+      if (typeof v[n] === 'number' && v[n] >= lo && v[n] <= hi && v[n] !== S[n]) {
+        S[n] = v[n];
+        ch = true;
+      }
+    save();
+    if (!ch) return;
+    if (dev) plan();
+    head();
+    softR();
     return;
   }
   if (/^d[0-3]$/.test(k)) {

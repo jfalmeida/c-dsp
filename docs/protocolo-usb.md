@@ -119,7 +119,7 @@ O manual diz que não dá, e o plugin não o faz (`support_para_read_back` desli
 - A app nunca propõe sozinha enviar o preset local: o DSP é a verdade. Se não conseguir ler, mostra `Go live` e continua a tentar; só envia se o utilizador carregar.
 - **Notas entre páginas (segundo requisito do ESP32):** uma mensagem WebSocket binária que começa por `FD` não vai para o DSP. A ponte guarda a última de cada tipo (campo `k` do JSON que se segue), reenvia-a a **todos** os clientes, incluindo quem a enviou (assim todos as veem pela mesma ordem), e entrega as guardadas a quem se liga. O ESP32 deve guardá-las em memória não volátil; se as perder, as páginas ligadas voltam a enviá-las.
   - `lis`: preset, saídas em solo, saídas a ouvir sem EQ.
-  - `set`: definições comuns, hoje só `hold` (segundos de espera antes de gravar).
+  - `set`: definições comuns: `hold`, `nap`, `cap`, `guard` e `t` (ver `acesso-online.md`).
   - `m0` a `m3`, uma por preset: nome do preset; por entrada, nome e ligações de par; por saída, nome, tipo de altifalante, distância, ligações de par e a frequência/Q das bandas de EQ a 0 dB. Leva a hora da edição; ganha a mais recente.
   - `d0` a `d3`, uma por preset: a média das medições do projeto do Dirac Live, por canal, e a sessão a que pertence. Cada uma tem cerca de 4,5 kB: a ponte tem de aceitar mensagens WebSocket desse tamanho. Ganha a mais recente. Substituem a antiga `mea`.
   - `sav`: tramas que gravariam as alterações desta página. `f` = o que toca e ainda não está na flash (`C0`); `u` = o que desfaz um solo ou um "sem EQ" (`A0`); `p` = preset. **Esta nota não é guardada nem reenviada.** A ponte fica com as tramas, por endereço, e esquece cada uma quando esse endereço é gravado, quando o preset muda e quando perde o DSP.

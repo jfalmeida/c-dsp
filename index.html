@@ -2719,7 +2719,7 @@ const fresh = () => ({
   src: 0,
   dirac: true,
   cap: -10,
-  guard: 5000,
+  guard: 2000,
   tab: 'listen',
   ch: -1,
   sect: 'xo',
@@ -3173,6 +3173,7 @@ function begin() {
   prT = '';
   lsS = '';
   lisB = false;
+  setR = false;
   mR = [];
   fla = null;
   S.hw.dsp = S.hw.id = 0;
@@ -3643,6 +3644,7 @@ function got(w, by, qt) {
   } else {
     sync0();
     said();
+    if (!setR && S.setT) pubS();
     for (let p = 0; p < 4; p++) {
       if (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p]) pub(p);
       if (S.mea[p] && !meaR[p]) note('d' + p, S.mea[p]);
@@ -3691,6 +3693,14 @@ let again_ = false, // read once more when the reading under way ends
   lsS = '',
   lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
+// Saving, Pause and Limits are the same on every page. The bridge passes them on, and the newest wins: a page that was away with newer ones says so
+let setR = false;
+const pubS = () => note('set', { hold: S.hold, nap: S.nap, cap: S.cap, guard: S.guard, t: S.setT });
+function setS() {
+  S.setT = Date.now();
+  pubS();
+  save();
+}
 function said() {
   if (!live() || !dev) return;
   const v = lisV(),
@@ -3711,17 +3721,20 @@ function noted(u) {
     k = m.k;
   if (!v) return;
   if (k === 'set') {
-    if (v.hold >= 0 && v.hold <= 600 && v.hold !== S.hold) {
-      S.hold = v.hold;
-      save();
-      if (dev) plan();
-      softR();
-    }
-    if (v.nap >= 0 && v.nap <= 3600 && v.nap !== S.nap) {
-      S.nap = v.nap;
-      save();
-      softR();
-    }
+    setR = true;
+    if ((v.t || 0) < (S.setT || 0)) return pubS();
+    S.setT = v.t || 0;
+    let ch = false;
+    for (const [n, lo, hi] of [['hold', 0, 600], ['nap', 0, 3600], ['cap', -40, 0], ['guard', 500, 10000]])
+      if (typeof v[n] === 'number' && v[n] >= lo && v[n] <= hi && v[n] !== S[n]) {
+        S[n] = v[n];
+        ch = true;
+      }
+    save();
+    if (!ch) return;
+    if (dev) plan();
+    head();
+    softR();
     return;
   }
   if (/^d[0-3]$/.test(k)) {
@@ -4665,7 +4678,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button><button class="b" data-a="all" ${live() ? '' : 'disabled'}>Send preset ${S.p + 1} to the DSP</button></div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -4695,7 +4708,7 @@ ${sec(
 )}
 ${sec('Saving', 'A change is heard at once. It is written to the memory of the DSP when nothing has changed for this long, so that dragging a point does not write there dozens of times. With 0, every change is written at once, as the official plugin does. Until it is written, a change is lost if the DSP loses power.', `<div class="flds">${nf2('hold', 'Save after', S.hold, 's')}</div><div class="row" id="svr" ${uns ? '' : 'hidden'}><span class="note">There are changes not saved yet.</span><button class="b" data-a="savenow">Save now</button></div>`)}
 ${sec('Pause', 'A page that nobody touches for this long lets go of the DSP, and comes back at the first touch. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
-${sec('Limits', 'The app will not go past these. The ESP32 needs the same limits to protect the speakers.', `<div class="flds">${nf2('cap', 'Loudest volume', S.cap, 'dB')}${nf2('guard', 'Lowest tweeter high-pass', S.guard, 'Hz')}</div>`)}
+${sec('Limits', 'The app does not go past these. They are the same on every page.', `<div class="flds">${nf2('cap', 'Loudest volume', S.cap, 'dB')}${nf2('guard', 'Lowest tweeter high-pass', S.guard, 'Hz')}</div>`)}
 ${sec(
   'Subwoofer control',
   'Which outputs the subwoofer level moves, and what the knob in the car does.',
@@ -5228,8 +5241,9 @@ setInterval(() => {
     if (!w) total = 0;
   }
   if (document.hidden) return;
-  // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish
-  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !uns && !pl && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return sleep();
+  // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish.
+  // What is not saved yet is saved first
+  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
@@ -5751,25 +5765,23 @@ document.addEventListener('change', e => {
   if (t.id === 'cap') {
     S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
     if (S.vol > S.cap) setVol(S.cap);
-    save();
+    setS();
     render();
   }
   if (t.id === 'hold') {
     S.hold = clamp(Math.round(nv), 0, 600);
-    note('set', { hold: S.hold, nap: S.nap });
-    save();
+    setS();
     if (dev) plan(true);
     render();
   }
   if (t.id === 'nap') {
     S.nap = nv > 0 ? clamp(Math.round(nv), 10, 3600) : 0;
-    note('set', { hold: S.hold, nap: S.nap });
-    save();
+    setS();
     render();
   }
   if (t.id === 'guard') {
     S.guard = clamp(nv, 500, 10000);
-    save();
+    setS();
     render();
   }
   if (d.h) {
@@ -6059,7 +6071,10 @@ function boot(h) {
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
   if (location.protocol === 'http:') S.host = location.host; // the page comes from the bridge itself
-  if (S.guard === 2000) S.guard = 5000; // the first default, for other tweeters
+  if (!S.g2) {
+    if (S.guard === 5000) S.guard = 2000; // the default for one day
+    S.g2 = true;
+  }
   if (!Array.isArray(S.own)) S.own = [0, 1, 2, 3].map(i => (S.sg?.[i] ? 1 : 0));
   S.cfg.forEach(c => c.ins.forEach(s => [s.hp, s.lp].forEach(x => XI[x.t] || (x.t = 'LR_4')))); // an input has room for two biquads
   S.vol = cur = Math.min(S.vol, S.cap);
