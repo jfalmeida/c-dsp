@@ -28,7 +28,7 @@ dl p{grid-column:1}
 </section>
 </main><script>
 // Measures what the app will feel like through the server: how long the car takes to answer, and how long a whole preset takes to read.
-// It changes nothing in the DSP. The numbers are also written by the bridge in the car, in medidas.jsonl.
+// It changes nothing in the DSP. The numbers are also written by the bridge in the car, in measurements.jsonl.
 const $=x=>document.querySelector(x),say=t=>$('#st').textContent=t,LIM=[200,600];
 const seal=(...b)=>[...b,b.reduce((a,x)=>a+x,0)&255],STATE=seal(5,5,0xff,0xd8,4);
 const PRESET=[seal(4,8,1,59),...Array(134).fill(seal(4,8,129,59)),seal(4,8,2,59),...Array(8).fill(seal(4,8,130,59))].flat();
@@ -58,10 +58,10 @@ async function run(){if(busy||drive)return;busy=true;$('#verdict').textContent='
  let page,kb;try{const t=performance.now(),d=await(await fetch('/',{cache:'no-store'})).arrayBuffer();page=performance.now()-t;kb=d.byteLength/1024}catch{}
  busy=false;show();if(!A.length){$('#verdict').textContent='The car did not answer';$('#verdict').className='no';$('#why').textContent='';return}
  verdict(A,lost);rows([...times(A,lost),['The server alone answers','The part of the wait between this browser and the server.',ms(mid(P)),'ms'],['A whole preset is read',n===144?'All 144 pieces, in one message.':`${n} of 144 pieces came back.`,ms(mid(B)),'ms'],['The app is downloaded',kb?Math.round(kb)+' kB before compression.':'The app is not on this server.',ms(page),'ms'],['From opening this page to the car','The first time this page loaded.',(first/1000).toFixed(1),'s']]);
- tell({carro:{meio:ms(mid(A)),p95:ms(mid(A,.95)),max:ms(Math.max(...A)),n:A.length,perdidas:lost},servidor:ms(mid(P)),preset:{ms:ms(mid(B)),blocos:n},app:ms(page),abrir:Math.round(first),browser:navigator.userAgent})}
+ tell({car:{middle:ms(mid(A)),p95:ms(mid(A,.95)),max:ms(Math.max(...A)),n:A.length,lost},server:ms(mid(P)),preset:{ms:ms(mid(B)),pieces:n},app:ms(page),open:Math.round(first),browser:navigator.userAgent})}
 $('#go').onclick=run;
 $('#keep').onclick=async()=>{const b=$('#keep');if(drive){drive.stop=true;return}const D=drive={a:[],lost:0,gaps:[],t:Date.now()};let said=Date.now();b.setAttribute('aria-pressed','true');b.textContent='Stop';show();
- const sum=()=>({conduzir:{minutos:+((Date.now()-D.t)/60000).toFixed(1),meio:ms(mid(D.a)),p95:ms(mid(D.a,.95)),max:ms(Math.max(...D.a)),n:D.a.length,perdidas:D.lost,cortes:D.gaps.length,maiorCorte:Math.round(Math.max(0,...D.gaps)/100)/10}});
+ const sum=()=>({driving:{minutes:+((Date.now()-D.t)/60000).toFixed(1),middle:ms(mid(D.a)),p95:ms(mid(D.a,.95)),max:ms(Math.max(...D.a)),n:D.a.length,lost:D.lost,breaks:D.gaps.length,longestBreak:Math.round(Math.max(0,...D.gaps)/100)/10}});
  while(!D.stop){if(car&&dsp){const x=await ask(STATE);x?D.a.push(x.t):D.lost++}if(D.a.length){verdict(D.a,D.lost);rows([...times(D.a,D.lost),['Times the link broke',D.gaps.length?`The longest took ${(Math.max(...D.gaps)/1000).toFixed(1)} s to come back.`:'It never broke.',D.gaps.length,''],['Measuring for','Leave this page open.',((Date.now()-D.t)/60000).toFixed(1),'min']])}
   if(Date.now()-said>60000&&D.a.length){said=Date.now();tell(sum())}await nap(500)}
  if(D.a.length)tell(sum());drive=null;b.setAttribute('aria-pressed','false');b.textContent='Measure while driving';show()};

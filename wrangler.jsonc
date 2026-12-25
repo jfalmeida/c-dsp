@@ -1,4 +1,4 @@
-// The server for "Online access" (docs/acesso-online.md). In the Cloudflare dashboard: Workers & Pages, Create, Import a repository.
+// The server for "Online access" (docs/online-access.md). In the Cloudflare dashboard: Workers & Pages, Create, Import a repository.
 // There is nothing secret to fill in: the password is set in the app and only a fingerprint of it reaches the server.
 {
   "name": "c-dsp",
@@ -6,7 +6,7 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
-  // The app, with a mark that says it is served from here (docs/acesso-online.md)
+  // The app, with a mark that says it is served from here (docs/online-access.md)
   "build": { "command": "sed 's/<html lang=\"en\">/<html lang=\"en\" data-online>/' index.html > server/public/index.html" },
   "assets": { "directory": "server/public" },
   "durable_objects": { "bindings": [{ "name": "CAR", "class_name": "Car" }] },

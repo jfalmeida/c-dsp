@@ -25,7 +25,7 @@ async def main():
       if await st()=='Live':break
     print('1 first connect: %s in %.2fs | dialog %s | writes %d | toast: %s'%(await st(),time.time()-t,await dlg(),len(W()),await g.inner_text('#toast')))
     print('  DSP had factory, app now shows',await T(V))
-    await g.click('#nav [data-v=tune]');print('  a new browser has nothing to undo:','ok' if await g.is_disabled('#bu') else 'DIFF');await T("(change('x',()=>(S.cfg[S.p]=antiga())),1)");await g.wait_for_timeout(3500);print('2 the old copy sent: writes',len(W()),await st(),'| out1',await T("JSON.stringify([C().outs[0].gain,C().outs[0].hp])"))
+    await g.click('#nav [data-v=tune]');print('  a new browser has nothing to undo:','ok' if await g.is_disabled('#bu') else 'DIFF');await T("(change('x',()=>(S.cfg[S.p]=oldTune())),1)");await g.wait_for_timeout(3500);print('2 the old copy sent: writes',len(W()),await st(),'| out1',await T("JSON.stringify([C().outs[0].gain,C().outs[0].hp])"))
     n=len(W());await g.reload();await g.wait_for_timeout(1500);print('3 reload:',await st(),'dialog',await dlg(),'new writes',len(W())-n,'toast:',await g.inner_text('#toast'),'| undo left',await T('U.length'))
     await g.goto('about:blank');plugin(json.loads(subprocess.check_output(['node','tests/ext.js'])));await g.goto('http://localhost:8080/');await g.wait_for_timeout(1500)
     print('4 after an outside change:',await st(),'new writes',len(W())-n,'toast:',await g.inner_text('#toast'));print('  ',await T(V))

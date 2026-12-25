@@ -523,7 +523,7 @@ function factory() {
   c.rt[6][0].on = c.rt[7][1].on = true;
   return c;
 }
-function antiga() {
+function oldTune() {
   const c = blank(),
     O = c.outs;
   c.name = 'ODR (old tune)';
@@ -611,8 +611,8 @@ function antiga() {
   O.forEach(o => o.peq.reverse());
   return c;
 }
-function nova() {
-  const c = antiga();
+function newBase() {
+  const c = oldTune();
   c.name = 'New base';
   c.outs.forEach((o, i) => {
     o.peq = o.peq.map(() => pk());

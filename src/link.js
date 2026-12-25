@@ -9,7 +9,7 @@ const empt = n => Object.assign(blank(), { name: n }),
   HW = { sub: 0x300, knob: false, rem: 4, off: 3, fw: '', dg: [], dd: [] };
 const fresh = () => ({
   v: 2,
-  cfg: [antiga(), nova(), empt('Empty 3'), empt('Empty 4')],
+  cfg: [oldTune(), newBase(), empt('Empty 3'), empt('Empty 4')],
   p: 0,
   vol: -24,
   sub: 0,
@@ -130,7 +130,7 @@ $('#dlg').onclose = () => {
 };
 // Link: USB frames over a WebSocket. All that is waiting goes in one numbered parcel (FC, number, frames); the bridge runs it in a row and answers
 // once, with the reply to each frame. So a far bridge costs one trip, not one per frame. Two parcels may be on the way at the same time: a tap does
-// not wait for the answer to a meter. ON: this page came from the server on the internet (docs/acesso-online.md)
+// not wait for the answer to a meter. ON: this page came from the server on the internet (docs/online-access.md)
 const ON = document.documentElement.dataset.online !== undefined;
 let up = false, // the bridge is there, and the DSP with it
   lost = ON, // it was there, or should be: nothing can be changed until it is back

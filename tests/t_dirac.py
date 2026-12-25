@@ -51,7 +51,7 @@ async def main():
             miss = "[...document.querySelectorAll(TS)].filter(e=>e.getClientRects().length&&!e.disabled&&!tipFor(e)).length"
             ok('every control has a description', await t(A, miss) == 0)
             # preset 2: a session with no project on this computer
-            await preset(A, '1'); await lines(A, 8); await asyncio.sleep(1.2); s = await text(A); ok('preset 2: other filter, says where the measurement is', 'Exemplo 2' in s and 'Only the filter is drawn' in s and 'none was found' in s and 'Expected result' not in s)
+            await preset(A, '1'); await lines(A, 8); await asyncio.sleep(1.2); s = await text(A); ok('preset 2: other filter, says where the measurement is', 'Example 2' in s and 'Only the filter is drawn' in s and 'none was found' in s and 'Expected result' not in s)
             await A.screenshot(path=os.path.join(OUT, 'dirac_miss.png')); ok('every control has a description, no measurement', await t(A, miss) == 0); await lines(B, 8); ok('the other page follows the preset', True)
             V = await t(A, 'S.dfl[1]'); fq = [20 * 1000 ** (i / 120) for i in range(121)]; worst = 0
             for c in range(8):
@@ -67,10 +67,10 @@ async def main():
             def poke(a, b):
                 s = socket.create_connection(('127.0.0.1', 5397)); s.settimeout(2); s.send(seal([4 + len(b), 4, a >> 8, a & 255, *b])); s.recv(99); s.close()
             old = [await t(A, 'S.dfl[%d].k' % k) for k in (0, 1)]
-            poke(0xF000, b'\x10\x01\0Car\0Outro alvo\0' + (1760000000).to_bytes(8, 'big')); poke(0xF100, b'\x01Exemplo 3\0Outro alvo\0' + (1760000000).to_bytes(8, 'big'))
-            await A.reload(); await lines(A, 14); await asyncio.sleep(1.5); s = await text(A); ok('filter redone: read again by itself', await t(A, 'S.dfl[1].k') != old[1] and 'Exemplo 3, 9 Oct 2025' in s)
+            poke(0xF000, b'\x10\x01\0Car\0Another target\0' + (1760000000).to_bytes(8, 'big')); poke(0xF100, b'\x01Example 3\0Another target\0' + (1760000000).to_bytes(8, 'big'))
+            await A.reload(); await lines(A, 14); await asyncio.sleep(1.5); s = await text(A); ok('filter redone: read again by itself', await t(A, 'S.dfl[1].k') != old[1] and 'Example 3, 9 Oct 2025' in s)
             ok('  the measurement stays, and the page says it is older', 'The filter in the DSP is newer than this measurement' in s and 'Expected result' in s and 'Projeto é' in s)
-            await preset(A, '0'); await asyncio.sleep(2.5); s = await text(A); ok('  with the project on this computer, nothing to say', 'Car, 9 Oct 2025. Outro alvo' in s and 'newer than' not in s and await t(A, 'S.dfl[0].k') != old[0]); await preset(A, '1'); await lines(A, 14); await lines(B, 14)
+            await preset(A, '0'); await asyncio.sleep(2.5); s = await text(A); ok('  with the project on this computer, nothing to say', 'Car, 9 Oct 2025. Another target' in s and 'newer than' not in s and await t(A, 'S.dfl[0].k') != old[0]); await preset(A, '1'); await lines(A, 14); await lines(B, 14)
             # speaker page and signal
             n = await t(A, 'C().mx[2].findIndex(x=>x.on)'); await t(A, 'A.ch({i:%d})' % n); await asyncio.sleep(.3); m2 = await t(A, '(()=>{const m=mea(C(),%d);return[m.d,m.f(800),m.f(100)]})()' % n)
             ok('behind the filters of the speaker, near 0 dB where it plays', m2[0] == 2 and abs(m2[1]) < 1.5 and m2[2] < -15); await A.click('[data-k=mon]'); ok('  hide', 'There is a measurement' in await text(A))

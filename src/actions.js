@@ -498,7 +498,7 @@ const A = {
     );
   },
   rst(d) {
-    const c = { a: antiga, n: nova, v: blank, f: () => carry(factory()) }[d.w]();
+    const c = { a: oldTune, n: newBase, v: blank, f: () => carry(factory()) }[d.w]();
     ask(
       'Reset this preset?',
       `"${C().name}" becomes "${c.name}". You can undo it.${d.w === 'f' ? ' Outputs 1 and 2 (your tweeters) get the full range with no high-pass. Do not use it with the amplifiers on.' : ''}`,

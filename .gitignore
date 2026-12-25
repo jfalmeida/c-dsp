@@ -12,6 +12,7 @@ __pycache__/
 tests/test.html
 # the key of the online access: never here
 tunnel.json
+measurements.jsonl
 medidas.jsonl
 # made by the deploy of the server
 server/public/index.html

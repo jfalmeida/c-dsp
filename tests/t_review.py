@@ -67,7 +67,7 @@ async def main():
             await until(lambda: not hub.is_open, 6)
         async def seed(g):  # two presets with safe tweeters, saved
             for i in (1, 0):
-                await T(g, 'A.preset({i:%d})' % i); await asyncio.sleep(.5); await yes(g) and await g.click('#dy'); await live(g); await T(g, "(change('s',()=>(S.cfg[S.p]=nova(),C().name='P'+(S.p+1))),1)"); await asyncio.sleep(.5)
+                await T(g, 'A.preset({i:%d})' % i); await asyncio.sleep(.5); await yes(g) and await g.click('#dy'); await live(g); await T(g, "(change('s',()=>(S.cfg[S.p]=newBase(),C().name='P'+(S.p+1))),1)"); await asyncio.sleep(.5)
             await T(g, "(S.hold=30,note('set',{hold:30}),commit(),1)"); await asyncio.sleep(.4)
         A = await page(); await seed(A); base = flash(G1)
         # ---- volume
@@ -85,7 +85,7 @@ async def main():
         # ---- changes not saved yet, and other pages
         await asyncio.sleep(1.5); await until(lambda: T(A, 'S.p===0&&!!dev&&!pl')); await until(lambda: T(X, 'S.p===0&&!!dev&&!pl'))
         f0 = flash(G1); await T(A, "(set('outs.0.gain',-20),1)"); await asyncio.sleep(.3); ok('plays, not saved', ram(G1) == -20 and flash(G1) == f0, ram(G1), flash(G1), f0, base, await T(A, 'S.hold')); Y = await page(); ok('a page opened now sees what plays', await T(Y, 'C().outs[0].gain') == -20 and flash(G1) == -20); ok('  and the first page knows it is saved', await until(lambda: T(A, '!uns'), 2))
-        await T(A, "(set('outs.0.gain',-4),1)"); await asyncio.sleep(.3); await T(A, '(connect=()=>{},closed=()=>{},ws.onclose=null,ws.close(),1)'); await T(Y, "(change('n',()=>(S.cfg[S.p]=nova(),C().outs[0].gain=-22)),1)"); await asyncio.sleep(.5); await close(X, Y, A); ok('what a lost page left to save does not come back over something newer', flash(G1) == -22, flash(G1))
+        await T(A, "(set('outs.0.gain',-4),1)"); await asyncio.sleep(.3); await T(A, '(connect=()=>{},closed=()=>{},ws.onclose=null,ws.close(),1)'); await T(Y, "(change('n',()=>(S.cfg[S.p]=newBase(),C().outs[0].gain=-22)),1)"); await asyncio.sleep(.5); await close(X, Y, A); ok('what a lost page left to save does not come back over something newer', flash(G1) == -22, flash(G1))
         A = await page(); await T(A, "(set('outs.0.gain',-9),1)"); await asyncio.sleep(.2); await T(A, '(connect=()=>{},closed=()=>{},ws.onclose=null,ws.close(),1)'); C = await page(); await T(C, "(set('outs.1.gain',-8),1)"); await asyncio.sleep(.2); await T(C, '(connect=()=>{},closed=()=>{},ws.onclose=null,ws.close(),1)'); await close(A, C); ok('two pages gone, both changes saved', (flash(G1), flash(G1 + 104)) == (-9, -8), (flash(G1), flash(G1 + 104)))
         # ---- the link is cut
         net.delay = .15; A = await page(SLOW); await T(A, "(set('outs.0.hp.f',8000),1)"); await asyncio.sleep(1); h8 = f32(d.word(HP1)); await T(A, '(A.undo(),1)'); await asyncio.sleep(.02); net.cut(); await asyncio.sleep(.3); await live(A, 12); await asyncio.sleep(1)
@@ -141,7 +141,7 @@ async def main():
         ok('no button to send a preset that is already there', await A.locator('[data-a=all]').count() == 0)
         await T(C, "(A.solo({i:2}),1)"); say = lambda g: g.evaluate("document.querySelector('#st').textContent"); await asyncio.sleep(12)
         ok('left alone with a solo on, the pages stay', (await say(A)).startswith('Live') and (await say(C)).startswith('Live')); await T(C, "(A.clr(),1)"); await C.close()
-        await T(A, "(S.hold=600,set('outs.6.gain',-4),1)"); ok('left alone, a page lets go', await until(lambda: say_is(A, 'Paused'), 14), await say(A)); ok('  after saving what was not saved', flash(714 + 624) == -4, flash(714 + 624)); ok('  and the USB is let go', await until(lambda: not hub.pages, 4))
+        await A.click('.sec h2 >> nth=0'); await live(A); await T(A, "(S.hold=600,set('outs.6.gain',-4),1)"); ok('left alone, a page lets go', await until(lambda: say_is(A, 'Paused'), 14), await say(A)); ok('  after saving what was not saved', flash(714 + 624) == -4, flash(714 + 624)); ok('  and the USB is let go', await until(lambda: not hub.pages, 4))
         await A.screenshot(path=os.path.join(OUT, 'paused.png')); t = time.time(); await A.click('.sec h2 >> nth=0'); ok('  one touch brings it back', await live(A, 5), await say(A)); print('     back after %.1f s' % (time.time() - t)); await T(A, "(S.nap=120,1)")
         print('errors', er); await b.close()
     web.close(); slow.close(); net.cut()

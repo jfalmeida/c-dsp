@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Bancada de testes para a app web do miniDSP C-DSP 8x12 DL. So precisa do Python 3.8 ou mais recente.
+"""Test bench for the miniDSP C-DSP 8x12 DL web app. It only needs Python 3.8 or later.
 
-  python3 dsp_lab.py              DSP falso. O plugin oficial e a nossa app ligam-se os dois a ele.
-  python3 dsp_lab.py real         DSP verdadeiro por USB, so leitura: as escritas da nossa app sao travadas.
-  python3 dsp_lab.py real --write DSP verdadeiro, com escrita. Amplificadores desligados na primeira vez.
-  python3 dsp_lab.py --reset      DSP falso como vem de fabrica. Sem isto, lembra-se da ultima vez.
-  python3 dsp_lab.py compare      Compara o que o plugin e a app enviaram na ultima sessao.
+  python3 dsp_lab.py              Simulated DSP. The official plugin and this app can both connect to it.
+  python3 dsp_lab.py real         Real DSP over USB, read only: what the app writes is stopped.
+  python3 dsp_lab.py real --write Real DSP, with writing. Amplifiers off the first time.
+  python3 dsp_lab.py --reset      Simulated DSP as it leaves the factory. Without this, it remembers the last time.
+  python3 dsp_lab.py compare      Compares what the plugin and the app sent in the last session.
 
-A app abre em http://localhost:8080. Ctrl+C para sair. As tramas ficam em logs/.
+The app opens at http://localhost:8080. Ctrl+C to quit. The frames are kept in logs/.
 """
 import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, ssl, struct, subprocess, sys, time, unicodedata, urllib.parse, webbrowser
 
@@ -83,7 +83,7 @@ REGS = {0xFFA1: "DSP version", 0xFFA3: "DSP load check", 0xFFC8: "timestamps", 0
         0xFFFC: "board id", 0xFF80: "power timing", 0xFF86: "power off delay"}
 
 
-HOW = {0x20: "  [so a tocar, sem gravar]", 0x40: "  [gravar]"}
+HOW = {0x20: "  [playing only, not saved]", 0x40: "  [save]"}
 
 
 def describe(f):
@@ -254,7 +254,7 @@ def flatten(V):
 
 # ---------- Fake DSP ----------
 class Fake:
-    title = "DSP falso"
+    title = "Simulated DSP"
     lag = 0
 
     def __init__(self, projects=None):
@@ -292,8 +292,8 @@ class Fake:
         self.project = P[0][0] if P else None
         name, when = (os.path.splitext(os.path.basename(P[0][0]))[0], int(P[0][2])) if P else ("Exemplo", 1766577600)
         m[0xF000:0xF400] = bytes(1024)
-        for at, x in ((0xF000, b"\x10\x01\0" + name.encode()[:33] + b"\0Filtro inventado pelo DSP falso\0" + when.to_bytes(8, "big")),
-                      (0xF100, b"\x01Exemplo 2\0Filtro inventado pelo DSP falso\0" + (1766577600).to_bytes(8, "big"))):
+        for at, x in ((0xF000, b"\x10\x01\0" + name.encode()[:33] + b"\0Filter made up by the simulated DSP\0" + when.to_bytes(8, "big")),
+                      (0xF100, b"\x01Example 2\0Filter made up by the simulated DSP\0" + (1766577600).to_bytes(8, "big"))):
             m[at:at + len(x)] = x
 
     def dirac(self, slot):
@@ -466,7 +466,7 @@ class Fake:
             return bytes([6 + n, 0x3D, f[2], f[3], f[4]]) + bytes(self.flash(b + k) for k in range(n)) + b"\0"  # the firmware counts one byte more than it reads
         elif c in READS:
             r = self.learned.get(f.hex())
-            if not r and c == 0x40:  # estado da licenca: no C-DSP o bass management vem incluido. So no DSP falso
+            if not r and c == 0x40:  # bass management comes included in the C-DSP. Only in the simulated DSP
                 r = "044000b1"
             return bytes.fromhex(r) if r else None
         elif c not in (0x02, 0x04, 0x13, 0x30, 0x19, 0x42, 0x17, 0x34, 0x35, 0x3F):
@@ -476,7 +476,7 @@ class Fake:
 
 # ---------- Real DSP, through the USB helper of the official plugin ----------
 class Real:
-    title = "DSP verdadeiro por USB"
+    title = "Real DSP over USB"
 
     def __init__(self, path):
         self.path, self.fut, self.cmd, self.proc, self.late = path, None, b"", None, False
@@ -487,13 +487,13 @@ class Real:
         path = self.path or next(iter(glob.glob("/Applications/C-DSP-8x12-DL.app/" + HELPER) + glob.glob("/Applications/*/C-DSP-8x12-DL.app/" + HELPER)
                                       + glob.glob(os.path.expanduser("~/Applications/C-DSP-8x12-DL.app/") + HELPER)), None)
         if not path:
-            sys.exit("Nao encontrei o plugin C-DSP-8x12-DL em Aplicacoes. Indica o auxiliar com --helper CAMINHO.")
+            sys.exit("The C-DSP-8x12-DL plugin is not in Applications. Give the helper with --helper PATH.")
         self.path = path
 
     async def open(self, hub):
         """Start the helper and wait for it to see the DSP. Gives up after a minute; the next page tries again."""
         self.hub = hub
-        print("A ligar ao DSP. Se demorar, ve o cabo USB e a alimentacao, e se o plugin oficial ou o Dirac estao abertos.")
+        print("Connecting to the DSP. If it takes long, check the USB cable, the power, and whether the official plugin or Dirac is open.")
         for _ in range(60):
             if not self.proc or self.proc.poll() is not None:
                 self.proc = subprocess.Popen([self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TERM="xterm"),
@@ -505,7 +505,7 @@ class Real:
                 await asyncio.sleep(1)
         else:
             self.stop()
-            raise OSError("O auxiliar nao encontrou o DSP em 60 segundos.")
+            raise OSError("The helper did not find the DSP in 60 seconds.")
         self.late = False
         self.task = asyncio.ensure_future(self.read())
 
@@ -533,7 +533,7 @@ class Real:
             except ConnectionError:
                 d = b""
             if not d:
-                print("\nA ligacao ao DSP fechou.")
+                print("\nThe link to the DSP closed.")
                 return self.hub.lost()
             reps, rest = split_replies(rest + d)
             for x in reps:
@@ -628,7 +628,7 @@ class Page:
             try:
                 await asyncio.shield(hub.message(self.who, d, self.send))  # what was started is finished, and told to the others, even if this page goes
             except Exception as x:
-                print("%-7s ERRO com %s: %r" % (self.who, d[:20].hex(), x))
+                print("%-7s ERROR with %s: %r" % (self.who, d[:20].hex(), x))
 
     def out(self):
         self.task.cancel()
@@ -684,7 +684,7 @@ class Hub:
                 if not self.is_open:
                     await self.dsp.open(self)
                     self.is_open = True
-                    print("usb     ligado")
+                    print("usb     on")
         finally:
             self.coming -= 1
 
@@ -701,7 +701,7 @@ class Hub:
             if self.pages or self.clients or self.coming or not self.is_open:  # pages: also the ones still waiting for the DSP
                 return
             await self.shut()
-            print("usb     desligado: nenhuma pagina aberta")
+            print("usb     off: no page open")
 
     async def shut(self):
         """Save, and let go of the USB whatever happens."""
@@ -709,7 +709,7 @@ class Hub:
             async with self.turn:
                 await self.save_pending(True)
         except Exception as x:
-            print("usb     erro a gravar: %r" % x)
+            print("usb     error while saving: %r" % x)
         self.forget()
         await self.dsp.close()
 
@@ -753,7 +753,7 @@ class Hub:
         for _ in range(3):
             rep = await self.dsp.request(f)
             if is_write(f):
-                self.note("lab", f, rep, "ficou por gravar")
+                self.note("lab", f, rep, "was left to save")
             if rep:
                 return rep
         return None
@@ -764,15 +764,15 @@ class Hub:
         if not fs and not us:
             return
         if self.ro():
-            return print("usb     %d alteracoes por gravar, mas so ha leitura" % len(fs))
+            return print("usb     %d changes not saved: this is read only" % len(fs))
         now = await self.sure(seal([5, 5, 0xFF, 0xD8, 1]))
         if not now or len(now) < 5 or now[4] & 3 != self.preset:
             self.unsaved, self.undo = {}, {}
-            return print("usb     %d alteracoes por gravar perdidas: %s" % (len(fs), "o preset ja e outro" if now else "o DSP nao responde"))
+            return print("usb     %d unsaved changes lost: %s" % (len(fs), "the preset is another one now" if now else "the DSP does not answer"))
         done = []
         for f in us + fs + ([seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])] if fs else []):
             if not await self.sure(f):
-                print("usb     o DSP nao aceitou %s" % describe(f))
+                print("usb     the DSP did not accept %s" % describe(f))
                 continue
             self.wrote(f)
             done.append(f)
@@ -800,11 +800,11 @@ class Hub:
         if f and f[1] == 0x14 or f and f[1] == 0x08 and f[2] & 128 or f and f[1] == 0x05 and f[2:4] == b"\xff\xd8" and who in ("app", "online") or f and f[1] == 5 and f[2:4] == b"\xff\xda" and self.quiet:
             return
         self.quiet = bool(f and f[1] == 5 and f[2:4] == b"\xff\xda")
-        r = "sem resposta" if rep is None else rep.hex() if len(rep) < 14 else rep[:13].hex() + "..."
+        r = "no answer" if rep is None else rep.hex() if len(rep) < 14 else rep[:13].hex() + "..."
         print("%-7s %-62s %s%s" % (who, describe(f)[:62] if f else "", "-> " + r, "  " + extra if extra else ""))
 
     def unsolicited(self, x):
-        self.note("dsp", None, x, "sem pedido")
+        self.note("dsp", None, x, "not asked")
         for send in list(self.clients):
             send(x)
 
@@ -813,14 +813,14 @@ class Hub:
         extra = ""
         if who != "plugin":
             if not allowed(f):
-                self.note(who, f, None, "TRAVADO: a app nao usa este comando")
+                self.note(who, f, None, "STOPPED: the app does not use this command")
                 return None, None
             if isinstance(self.dsp, Real) and is_write(f):
                 if not self.write:
-                    self.note(who, f, None, "TRAVADO: so leitura, corre com --write")
+                    self.note(who, f, None, "STOPPED: read only, run with --write")
                     return b"\x01", None
                 if f[1] == 0x42 and f[2] < -2 * self.cap:
-                    f, extra = seal([*f[:2], int(-2 * self.cap), *f[3:-1]]), "volume limitado a %g dB" % self.cap
+                    f, extra = seal([*f[:2], int(-2 * self.cap), *f[3:-1]]), "volume limited to %g dB" % self.cap
             if f[1] == 0x42 and f[2] == 0xFF and f[0] > 3:  # only the subwoofer: the volume stays what it is now, not what the page thinks it is
                 v = await self.volume()
                 if v is None:
@@ -830,7 +830,7 @@ class Hub:
                 await self.save_pending(False)
         rep = await self.dsp.request(f)
         if rep is None:
-            extra = (extra + " NAO CONHECO ESTA RESPOSTA").strip() if isinstance(self.dsp, Fake) else (extra + " sem resposta a tempo").strip()
+            extra = (extra + " UNKNOWN ANSWER").strip() if isinstance(self.dsp, Fake) else (extra + " no answer in time").strip()
         self.note(who, f, rep, extra)
         if f[1] == 5 and f[2:4] == b"\xff\xd8" and rep and len(rep) > 4 and rep[4] & 3 != self.preset:
             if self.preset is not None:  # changed at the knob or the remote: the DSP has loaded the flash of the new one
@@ -864,7 +864,7 @@ class Hub:
         It always answers: if the DSP misses three in a row, the rest is not tried."""
         fs, bad, rest = split_frames(d[4:])
         if bad or rest or len(d) < 4:
-            self.note(who, None, bad + rest, "LOTE INVALIDO")
+            self.note(who, None, bad + rest, "BAD PARCEL")
         out, done, miss, other = d[:3], [], 0, False
         async with self.turn:
             if len(d) > 3 and d[3] < 4 and any(self.bound(f) for f in fs):
@@ -872,7 +872,7 @@ class Hub:
                 other = self.preset != d[3]
             for f in fs:
                 if other and self.bound(f):
-                    self.note(who, f, None, "TRAVADO: era para o preset %d" % (d[3] + 1))
+                    self.note(who, f, None, "STOPPED: it was for preset %d" % (d[3] + 1))
                     out += b"\1\xfe"
                     continue
                 rep, w = (None, None) if miss > 2 else await self.one(who, f)
@@ -941,9 +941,9 @@ class Hub:
             x = json.loads(d[1:3000].decode())["res"]
         except (ValueError, KeyError, TypeError):
             return
-        with open(os.path.join(HERE, "medidas.jsonl"), "a") as f:
-            f.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "medidas": x}) + "\n")
-        print("online  medidas: " + json.dumps(x)[:300])
+        with open(os.path.join(HERE, "measurements.jsonl"), "a") as f:
+            f.write(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "measured": x}) + "\n")
+        print("online  measurements: " + json.dumps(x)[:300])
 
     async def message(self, who, d, send):
         """From a page. The first byte says what it is; anything under F0 is the size of a bare frame."""
@@ -967,7 +967,7 @@ class Hub:
         elif c < 0xF0:
             fs, bad, rest = split_frames(d)
             if bad or rest:
-                self.note(who, None, bad + rest, "TRAMA INVALIDA")
+                self.note(who, None, bad + rest, "BAD FRAME")
             for f in fs:
                 await self.handle(who, f, send)
 
@@ -976,7 +976,7 @@ class Hub:
             await self.save_pending(False)
 
     async def plugin(self, r, w):
-        print("plugin  ligou-se")
+        print("plugin  connected")
         try:
             await self.need()
         except OSError as x:
@@ -992,14 +992,14 @@ class Hub:
                     break
                 fs, bad, rest = split_frames(rest + d)
                 if bad:
-                    self.note("plugin", None, bad, "bytes que nao percebi")
+                    self.note("plugin", None, bad, "bytes not understood")
                 for f in fs:
                     await self.handle("plugin", f, send)
         except ConnectionError:
             pass
         self.clients.discard(send)
         w.close()
-        print("plugin  desligou-se")
+        print("plugin  disconnected")
         self.left()
 
     async def web(self, r, w):
@@ -1025,14 +1025,14 @@ class Hub:
                 x, body = None, b""
             w.write(("HTTP/1.1 %s\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\nX-Saved: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                      % ("200 OK" if x else "404 Not Found", len(body), x[2] * 1000 if x else 0)).encode() + body)
-            print("dirac   medicoes: " + (os.path.basename(x[0]) if x else "nenhum projeto para esta sessao"))
+            print("dirac   measurements: " + (os.path.basename(x[0]) if x else "no project for this session"))
             try:
                 await w.drain()
             except ConnectionError:
                 pass
             return w.close()
         page = os.environ.get("DSP_LAB_PAGE") or os.path.join(HERE, "index.html")  # the tests serve tests/test.html
-        body, st = (open(page, "rb").read(), "200 OK") if path.split("?")[0] == "/" and os.path.exists(page) else (b"Nada aqui.", "404 Not Found")
+        body, st = (open(page, "rb").read(), "200 OK") if path.split("?")[0] == "/" and os.path.exists(page) else (b"Nothing here.", "404 Not Found")
         w.write(("HTTP/1.1 %s\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % (st, len(body))).encode() + body)
         try:
             await w.drain()
@@ -1041,7 +1041,7 @@ class Hub:
         w.close()
 
     async def socket(self, r, w):
-        print("app     ligou-se")
+        print("app     connected")
 
         def raw(op, x):
             if not w.is_closing():
@@ -1056,7 +1056,7 @@ class Hub:
             while not w.is_closing():
                 await asyncio.sleep(5)
                 if time.time() - seen[0] > 15:
-                    print("app     deixou de responder")
+                    print("app     stopped answering")
                     return w.transport.abort()
                 raw(9, b"")
         ping = asyncio.ensure_future(alive())
@@ -1085,7 +1085,7 @@ class Hub:
             self.locals.discard(send)
             page.gone()
             w.close()
-            print("app     desligou-se")
+            print("app     disconnected")
 
 
 # ---------- Online access: pages that come through the server on the internet (server/worker.js) ----------
@@ -1114,8 +1114,8 @@ class Tunnel:
 
     def tell(self, state=None):
         if state and state != self.state:
-            print("online  " + {"off": "desligado", "wait": "a ligar a " + self.host, "on": "ligado a " + self.host, "key": "o servidor nao aceita a password",
-                                "many": "demasiadas passwords erradas, volta a tentar dentro de 15 minutos", "other": "outra ponte com a mesma password ficou com o lugar", "none": "o servidor nao responde"}[state])
+            print("online  " + {"off": "off", "wait": "connecting to " + self.host, "on": "connected to " + self.host, "key": "the server does not accept the password",
+                                "many": "too many wrong passwords, trying again in 15 minutes", "other": "another bridge with the same password took the place", "none": "the server does not answer"}[state])
         self.state = state or self.state
         for send in list(self.hub.locals):
             send(self.status())
@@ -1179,7 +1179,7 @@ class Tunnel:
                 if st == "moved":
                     self.old = None
                     self.save()
-                    print("online  endereco novo aceite: " + self.host)
+                    print("online  new address accepted: " + self.host)
                     continue
             self.empty()
             wait = 1 if time.time() - t > 30 else min(30, wait * 2)
@@ -1223,7 +1223,7 @@ class Tunnel:
                     self.out(1, b"ping")
                     await asyncio.sleep(8)
                     if time.time() - seen[0] > 20:
-                        print("online  o servidor deixou de responder")
+                        print("online  the server stopped answering")
                         return w.transport.abort()
             ping = asyncio.ensure_future(alive())
             buf, kind = b"", 0
@@ -1270,13 +1270,13 @@ class Tunnel:
         if m.get("key") == "ok" and self.next:
             self.key, self.next = self.next, None
             self.save()
-            print("online  password nova aceite")
+            print("online  new password accepted")
         if "pages" in m:
             now = {int(x) for x in m["pages"]}
             for n in set(self.pages) - now:
                 self.gone(n)
             for n in now - set(self.pages):
-                print("online  pagina %d abriu" % n)
+                print("online  page %d opened" % n)
                 self.come(n)
             self.tell()
 
@@ -1295,7 +1295,7 @@ class Tunnel:
 def compare(path):
     path = path or (sorted(glob.glob(os.path.join(LOGS, "*.jsonl"))) or [None])[-1]
     if not path:
-        return print("Ainda nao ha sessoes em logs/.")
+        return print("There are no sessions in logs/ yet.")
     W, O, bulk = {"plugin": {}, "app": {}}, {"plugin": {}, "app": {}}, []
     for line in open(path):
         e = json.loads(line)
@@ -1321,10 +1321,10 @@ def compare(path):
     same = [a for a in both if P[a] == A[a]]
     near = [a for a in both if P[a] != A[a] and max(P[a][3], A[a][3]) > 0 and abs(fl(P[a]) - fl(A[a])) <= 2e-6 * max(1, abs(fl(P[a])))]
     bad = [a for a in both if P[a] != A[a] and a not in near]
-    print("Sessao %s\nValores enviados: plugin %d, app %d, em comum %d." % (os.path.basename(path), len(P), len(A), len(both)))
+    print("Session %s\nValues sent: plugin %d, app %d, both %d." % (os.path.basename(path), len(P), len(A), len(both)))
     if not both:
-        return print("Falta um dos dois: envia tudo na app (Send and go live) e faz Synchronize Config no plugin, na mesma sessao.")
-    print("Iguais byte a byte: %d. Iguais com arredondamento: %d. Diferentes: %d." % (len(same), len(near), len(bad)))
+        return print("One of the two is missing: send everything from the app (Send and go live) and do Synchronize Config in the plugin, in the same session.")
+    print("Same byte by byte: %d. Same after rounding: %d. Different: %d." % (len(same), len(near), len(bad)))
     def val(b):
         i = struct.unpack("<i", b)[0]
         return str(i) if abs(i) < 1000000 else "%.6g" % fl(b)
@@ -1334,7 +1334,7 @@ def compare(path):
     for a in bad[:200]:
         print("  %4d %-34s plugin %-12s app %s" % (a, name(a), val(P[a]), val(A[a])))
     for a in sorted(set(A) - set(P))[:20]:
-        print("  %4d %-34s so a app" % (a, name(a)))
+        print("  %4d %-34s only the app" % (a, name(a)))
     for k in sorted(set(O["plugin"]) & set(O["app"])):
         if O["plugin"][k] != O["app"][k]:
             print("  plugin %s | app %s" % (describe(O["plugin"][k]), describe(O["app"][k])))
@@ -1363,7 +1363,7 @@ async def main(o):
     try:
         web = await asyncio.start_server(hub.web, "0.0.0.0" if o.lan else "127.0.0.1", o.port)
     except OSError:
-        sys.exit("A porta %d ja esta em uso. Experimenta --port 8081." % o.port)
+        sys.exit("Port %d is in use. Try --port 8081." % o.port)
     if real:
         dsp.find()
     hub.idle, hub.projects = o.idle, projects
@@ -1375,14 +1375,14 @@ async def main(o):
             tcp = await asyncio.start_server(hub.plugin, host, o.tcp)
         except OSError:
             if not real:
-                sys.exit("A porta 5333 ja esta em uso. Fecha o plugin oficial, espera 5 segundos e volta a correr.")
+                sys.exit("Port 5333 is in use. Close the official plugin, wait 5 seconds and run again.")
     url = "http://localhost:%d" % o.port
-    print("\n%s\n  App:     %s" % (dsp.title + (", com escrita" if real and o.write else ", so leitura para a app" if real else ""), url)
-          + ("\n  No telemovel ou no carro: http://%s:%d" % (ip, o.port) if o.lan and ip else "\n  No telemovel ou no carro: so com --lan (agora so este Mac abre a app)" if not o.lan else "\n  Sem rede: liga o Mac ao Wi-Fi ou ao hotspot"))
-    print("  Plugin:  " + ("escreve %s no campo IP e liga" % ip if real and tcp else "carrega em Connect, sem mexer no campo IP" if tcp else "indisponivel, o Mac nao esta em nenhuma rede"))
-    print("  USB:     liga com a primeira pagina e desliga %g s depois da ultima" % o.idle)
-    print("  Online:  " + ("https://" + hub.tunnel.host if hub.tunnel.on else "desligado (na app: Setup, Online access)"))
-    print("  Registo: %s\n" % hub.path)
+    print("\n%s\n  App:     %s" % (dsp.title + (", with writing" if real and o.write else ", read only for the app" if real else ""), url)
+          + ("\n  On a phone or in the car: http://%s:%d" % (ip, o.port) if o.lan and ip else "\n  On a phone or in the car: only with --lan (now only this computer opens the app)" if not o.lan else "\n  No network: connect this computer to the Wi-Fi or the hotspot"))
+    print("  Plugin:  " + ("type %s in the IP field and connect" % ip if real and tcp else "press Connect, without touching the IP field" if tcp else "not available, this computer is not on any network"))
+    print("  USB:     on with the first page, off %g s after the last one" % o.idle)
+    print("  Online:  " + ("https://" + hub.tunnel.host if hub.tunnel.on else "off (in the app: Setup, Online access)"))
+    print("  Log:     %s\n" % hub.path)
     if not o.no_browser:
         webbrowser.open(url)
     try:
@@ -1403,18 +1403,18 @@ async def main(o):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "compare"])
-    ap.add_argument("session", nargs="?", help="compare: ficheiro de logs/ a usar")
-    ap.add_argument("--write", action="store_true", help="real: deixa a app escrever no DSP")
-    ap.add_argument("--cap", type=float, default=-10, help="real: volume maximo que a app pode pedir, em dB")
-    ap.add_argument("--lan", action="store_true", help="deixa abrir a app noutros aparelhos da mesma rede")
-    ap.add_argument("--reset", action="store_true", help="fake: volta ao estado de fabrica")
-    ap.add_argument("--idle", type=float, default=10, help="segundos sem paginas ate largar o USB")
-    ap.add_argument("--dirac", default="~/Dirac/projects", help="pasta dos projetos do Dirac Live, para as medicoes (so leitura)")
+    ap.add_argument("session", nargs="?", help="compare: which file of logs/ to use")
+    ap.add_argument("--write", action="store_true", help="real: let the app write to the DSP")
+    ap.add_argument("--cap", type=float, default=-10, help="real: loudest volume the app can ask for, in dB")
+    ap.add_argument("--lan", action="store_true", help="let other devices on the same network open the app")
+    ap.add_argument("--reset", action="store_true", help="fake: back to the factory state")
+    ap.add_argument("--idle", type=float, default=10, help="seconds without pages until the USB is let go")
+    ap.add_argument("--dirac", default="~/Dirac/projects", help="folder of the Dirac Live projects, for the measurements (read only)")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--helper", help="real: caminho do auxiliar MiniDsp")
+    ap.add_argument("--helper", help="real: path of the MiniDsp helper")
     ap.add_argument("--tcp", type=int, default=PORT, help=argparse.SUPPRESS)
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--lag", type=float, default=0, help="fake: milissegundos que o DSP demora a responder a cada trama")
+    ap.add_argument("--lag", type=float, default=0, help="fake: milliseconds the DSP takes to answer each frame")
     ap.add_argument("--no08", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-echo", action="store_true", help=argparse.SUPPRESS)
     o = ap.parse_args()

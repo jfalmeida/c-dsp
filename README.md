@@ -10,7 +10,7 @@ December 2026:
 
 - The app works against a simulated DSP (`dsp_lab.py`), with several pages open at once.
 - **Nothing has been tested on a real C-DSP yet.** The protocol comes from reading the official plugin (v1.14) and the firmware (2.11).
-- Online access, for a car whose browser refuses local addresses, works against the local Cloudflare simulator. It has not run on the real one yet.
+- Online access, for a car whose browser refuses local addresses, works on Cloudflare with the simulated DSP. It has not been tried in the car yet.
 - The ESP32 firmware that will sit between the browser and the USB port of the DSP is not written.
 
 ## What is here
@@ -22,9 +22,9 @@ December 2026:
 | `src/` | Source of the app and `make.py`, which builds `index.html`. |
 | `server/`, `wrangler.jsonc` | The server for online access: a Cloudflare Worker that joins the pages and the car. |
 | `tests/` | The scripts used to check the app against the fake DSP. |
-| `docs/protocolo-usb.md` | Protocol notes (in Portuguese): USB frames, addresses, reading a preset back, what the ESP32 must do. |
-| `docs/acesso-online.md` | Online access: how it works, how to set it up, the messages, what is safe (in Portuguese). |
-| `docs/analise-firmware.md` | What the main board firmware does, command by command (in Portuguese). |
+| `docs/usb-protocol.md` | Protocol notes: USB frames, addresses, reading a preset back, what the ESP32 must do. |
+| `docs/online-access.md` | Online access: how it works, how to set it up, the messages, what is safe. |
+| `docs/firmware-notes.md` | What the main board firmware does, command by command, and why Dirac Live needs the USB cable. |
 
 ## Try it
 
@@ -46,12 +46,11 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - A change is heard at once and saved to the DSP memory after a few seconds without changes (Setup, Saving).
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
-
 - The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. Reading the filter needs the ESP32: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
 - The measurement is not in the DSP. The bench looks for it in the Dirac Live projects of the computer (`--dirac`, default `~/Dirac/projects`, read only), or a `.liveproject` is opened by hand. Only the averages are kept, and the open pages share them.
 - The bench opens the USB link with the first page and closes it 10 seconds after the last one (`--idle`), saving first what was still to be saved. The ESP32 has to do the same: the DSP firmware can hang if the link is up and nobody reads it.
 
-The details are in `docs/protocolo-usb.md`.
+The details are in `docs/usb-protocol.md`.
 
 ## Online access
 

@@ -64,7 +64,7 @@ async def until(f, t=20):
     return False
 async def main():
     open(os.path.join(OUT, 'online.txt'), 'w').close(); open(os.path.join(OUT, 'wrangler.txt'), 'w').close(); shutil.rmtree('logs', ignore_errors=True)
-    for f in ('medidas.jsonl',): os.path.exists(f) and os.rename(f, f + '.old')
+    for f in ('measurements.jsonl',): os.path.exists(f) and os.rename(f, f + '.old')
     W, q, net = server(), lab('--reset'), Slow(); er = []; s = await asyncio.start_server(net.one, 'localhost', SLOW)
     async def ready():
         try: return (await web('/me'))[0] == 401
@@ -94,10 +94,10 @@ async def main():
             ok('no page link without the cookie, or from another site', (await web('/ws', Origin='http://' + HOST, **up))[0] == 401 and (await web('/ws', Origin='https://evil.example', Cookie=v, **up))[0] == 403)
             ok('another bridge with another password stays out', (await web('/car', Authorization='Bearer ' + key('other password'), **up))[0] == 403 and await T("tn.st") == 'on')
             # a page from the internet
-            await A.close(); await until(lambda: 'desligado: nenhuma' in out()); ok('no page: USB closed, still online', 'usb     desligado' in out() and out().rstrip().splitlines()[-1].startswith('usb'))
+            await A.close(); await until(lambda: 'off: no page' in out()); ok('no page: USB closed, still online', 'usb     off' in out() and out().rstrip().splitlines()[-1].startswith('usb'))
             G = await page('http://%s/' % HOST, (1200, 800)); await G.wait_for_url('**/signin*'); await G.screenshot(path=os.path.join(OUT, 'online_signin.png')); say = lambda: G.inner_text('#st')
             await G.fill('#pw', 'nope nope nope'); await G.click('#in button'); ok('the page says the password is wrong', await until(lambda: G.evaluate("document.querySelector('#st').textContent.includes('not the password')")))
-            await G.fill('#pw', 'correct horse'); await G.click('#in button'); t = time.time(); ok('the app opens and reads the preset', await until(lambda: G.evaluate("document.querySelector('#st')?.textContent==='Live'"), 20), '(%.1f s after the password)' % (time.time() - t)); ok('  which opened the USB again', out().count('usb     ligado') == 2)
+            await G.fill('#pw', 'correct horse'); await G.click('#in button'); t = time.time(); ok('the app opens and reads the preset', await until(lambda: G.evaluate("document.querySelector('#st')?.textContent==='Live'"), 20), '(%.1f s after the password)' % (time.time() - t)); ok('  which opened the USB again', out().count('usb     on') == 2)
             t = time.time(); await G.reload(); await until(lambda: G.evaluate("document.querySelector('#st')?.textContent==='Live'")); t = time.time() - t; ok('  and quickly the next time', t < 3, '(%.1f s)' % t)
             # it controls the DSP, and a local page follows, both ways
             A = await page('http://localhost:%d/' % LAB); await A.wait_for_function("document.querySelector('#st').textContent.startsWith('Live')"); await A.click('#nav [data-v=tune]'); await G.click('#nav [data-v=tune]')
@@ -117,10 +117,10 @@ async def main():
             q.send_signal(2); q.wait(8); ok('car gone: the page is told', await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Car offline'"), 30)); q = lab(); ok('it goes online again by itself after a restart', await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Live'"), 40))
             # commands that the app does not use
             M = await G.context.new_page(); await M.set_viewport_size({'width': 900, 'height': 1100}); await M.goto('http://%s/test' % HOST); ok('the test page measures by itself', await until(lambda: M.evaluate("/enough|slow/.test(document.querySelector('#verdict').textContent)"), 40)); await M.screenshot(path=os.path.join(OUT, 'online_measure.png'), full_page=True)
-            await until(lambda: os.path.exists('medidas.jsonl')); await asyncio.sleep(.3); m = json.loads(open('medidas.jsonl').read().splitlines()[-1])['medidas']; print('    ', {k: v for k, v in m.items() if k != 'browser'})
-            ok('the delay it sees is the one put there', 4000 * DELAY <= m['carro']['meio'] < 4000 * DELAY + 60 and 2000 * DELAY <= m['servidor'] < 2000 * DELAY + 25, '(%d and %d ms)' % (4000 * DELAY, 2000 * DELAY)); ok('the preset comes whole, in one trip', m['preset']['blocos'] == 144 and m['preset']['ms'] < 4000 * DELAY + 600)
+            await until(lambda: os.path.exists('measurements.jsonl')); await asyncio.sleep(.3); m = json.loads(open('measurements.jsonl').read().splitlines()[-1])['measured']; print('    ', {k: v for k, v in m.items() if k != 'browser'})
+            ok('the delay it sees is the one put there', 4000 * DELAY <= m['car']['middle'] < 4000 * DELAY + 60 and 2000 * DELAY <= m['server'] < 2000 * DELAY + 25, '(%d and %d ms)' % (4000 * DELAY, 2000 * DELAY)); ok('the preset comes whole, in one trip', m['preset']['pieces'] == 144 and m['preset']['ms'] < 4000 * DELAY + 600)
             n = len(rows()); await M.evaluate("(()=>{const f=(...b)=>Uint8Array.from([...b,b.reduce((a,x)=>a+x,0)&255]);ws.send(f(3,0x24,1));ws.send(new Uint8Array([0xfc,1,1,255,...f(3,0x11,0),...f(6,4,0xf0,0,1,1)]));const j=new TextEncoder().encode(JSON.stringify({on:false}));ws.send(Uint8Array.from([0xfb,...j]))})()"); await asyncio.sleep(1)
-            r = [x for x in rows()[n:] if x['tx'][2:4] in ('24', '11', '04')]; ok('commands that the app does not use are stopped', len(r) == 3 and all(x['rx'] is None and 'TRAVADO' in x['note'] for x in r)); ok('  and online it cannot change the settings', json.load(open(TUN))['on'])
+            r = [x for x in rows()[n:] if x['tx'][2:4] in ('24', '11', '04')]; ok('commands that the app does not use are stopped', len(r) == 3 and all(x['rx'] is None and 'STOPPED' in x['note'] for x in r)); ok('  and online it cannot change the settings', json.load(open(TUN))['on'])
             await M.click('#keep'); await asyncio.sleep(3); net.up = False; net.cut(); await asyncio.sleep(2); net.up = True; await until(lambda: M.evaluate("document.querySelector('#st').textContent==='Connected to the car.'"), 40); await asyncio.sleep(2); ok('measuring while driving counts the breaks', await M.evaluate('drive.gaps.length') == 1); await M.screenshot(path=os.path.join(OUT, 'online_drive.png'), full_page=True); await M.click('#keep'); await M.close(); await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Live'"), 40)
             # change of password
             A = await page('http://localhost:%d/' % LAB); await A.wait_for_function("document.querySelector('#st').textContent.startsWith('Live')"); await A.click('#nav [data-v=setup]'); await until(lambda: T("tn.n===1")); await asyncio.sleep(.3); ok('Setup shows the page that is open from outside', '1 page open' in await st())
@@ -144,6 +144,6 @@ async def main():
         ok('no error in the bench', 'Traceback' not in out() and 'exception' not in out().lower())
     finally:
         q.poll() is None and (q.send_signal(2), q.wait(8)); s.close(); net.cut(); stop(W); shutil.rmtree(D, ignore_errors=True)
-        for f in ('medidas.jsonl',): os.path.exists(f + '.old') and os.replace(f + '.old', f)
+        for f in ('measurements.jsonl',): os.path.exists(f + '.old') and os.replace(f + '.old', f)
     print('ALL OK' if not bad and not er else 'PROBLEMS: %s' % bad)
 asyncio.run(main())
