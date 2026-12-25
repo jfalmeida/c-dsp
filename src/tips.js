@@ -79,8 +79,8 @@ const TP = [
   ],
   [/peq\.\d+\.t$/, 'Peak acts around one frequency. A shelf raises or lowers everything below or above it. All pass changes only the phase.'],
   [/\.role$/, 'What this output drives. It sets its colour, its place in the car and the tweeter protection.'],
-  [/\.lx$/, 'This speaker takes the crossover of the one you choose, and from then on they change together.'],
-  [/\.lq$/, 'This speaker takes the EQ of the one you choose, and from then on they change together.'],
+  [/\.lx$/, 'Copies this crossover to the speaker you choose, and from then on they change together. If this one has no crossover, it takes the other one instead.'],
+  [/\.lq$/, 'Copies this EQ to the speaker you choose, and from then on they change together. If this one has no EQ, it takes the other one instead.'],
   [/comp\.th$/, 'Level above which the compressor starts to turn the sound down.'],
   [/comp\.ratio$/, 'How hard it turns down. At 4, a signal 4 dB over the threshold comes out 1 dB over.'],
   [/comp\.knee$/, 'How gradually the compression starts around the threshold.'],
@@ -227,7 +227,7 @@ function tipFor(e) {
   if (a === 'pair') {
     const s = k.split('.').pop(),
       w = s === 'lx' ? 'crossover' : s === 'lq' ? 'EQ' : s === 'lh' ? 'high-pass' : 'low-pass';
-    return `This one takes the ${w} of the other, and from then on they change together. Turn it off to tune each side on its own.`;
+    return `Copies this ${w} to the other, and from then on they change together. If this one has none, it takes the other one. Turn it off to tune each side on its own.`;
   }
   if (a === 'gmove')
     return d.f === 'delay'

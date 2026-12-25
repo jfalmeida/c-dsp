@@ -281,10 +281,10 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     const b = S.band,
       x = o.peq[b],
       k = p + '.peq.' + b,
-      ok = used(o, b) || S.nb === b;
+      ok = used(o, b) || nbs.has(b);
     return `<div class="bnd" style="--c:${col(o.role)}">${o.peq
       .map((y, j) => [y, j])
-      .filter(([y, j]) => used(o, j) || S.nb === j)
+      .filter(([y, j]) => used(o, j) || nbs.has(j))
       .sort((x, y) => x[0].f - y[0].f)
       .map(
         ([y, j]) =>
@@ -292,7 +292,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       )
       .join(
         '',
-      )}${o.peq.some((y, j) => !used(o, j) && S.nb !== j) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
+      )}${o.peq.some((y, j) => !used(o, j) && !nbs.has(j)) ? '<button class="add" data-a="addb">Add a band</button>' : ''}</div>${ok ? `<div class="flds">${num(k + '.f', 'Frequency', 1, 'Hz')}${num(k + '.g', 'Gain', 0.5, 'dB')}${num(k + '.q', 'Q', 0.1, '', 2)}${sel(k + '.t', 'Shape', PT)}</div><div class="row">${tog(k + '.by', 'Band on', 1)}<button class="t" data-a="bzero">Remove band</button></div>` : `<p class="note">${o.peq.some((y, j) => used(o, j)) ? 'Tap a band to change it.' : 'This speaker has no EQ. Add a band, then drag its point on the graph.'}</p>`}${this.more(`${others('cpq', 'Copy this EQ once to', 'peq')}${lk(p + '.lq', 'Same EQ as', C().outs)}<div class="f"><label for="rw">Filters exported from REW</label><textarea id="rw" placeholder="Filter 1: ON PK Fc 63.0 Hz Gain -5.0 dB Q 4.00" spellcheck="false"></textarea><button class="b" data-a="rew">Replace EQ with these</button></div>${ok ? bqb(k, [peq(x)], 1) : ''}<div class="f"><span class="lb">Start again</span><button class="b" data-a="flat">Remove all bands</button></div>`)}`;
   },
   e_lev(o, p) {
     return `<div class="flds">${num(p + '.gain', 'Level', 0.5, 'dB')}${S.unit === 'cm' ? num(p + '.delay', 'Delay as distance', 1, 'cm', 1, 34.3 / 48) : num(p + '.delay', 'Delay', 1, 'ms', 2, 1 / 48)}${sel(p + '.role', 'Speaker type', ROLES)}</div><div class="row">${tog(p + '.inv', 'Inverted polarity')}<span class="note">${S.unit === 'cm' ? nf(o.delay / 48, 2) + ' ms' : nf((o.delay / 48) * 34.3) + ' cm of air'}</span><button class="t" data-a="unit">Show in ${S.unit === 'cm' ? 'ms' : 'cm'}</button></div>`;
@@ -478,6 +478,8 @@ function mea(c, n) {
     },
   };
 }
+// Bands added on this screen that are still at 0 dB: shown until the speaker on screen changes
+const nbs = new Set();
 const used = (o, j) => {
     const p = o.peq[j];
     return !!p && (!!p.g || !!p.raw || p.t === 'APF');
@@ -748,7 +750,7 @@ function draw() {
       6,
       K,
       o.peq
-        .map((p, i) => ({ i, f: p.f, g: p.g, off: p.by, s: i === S.band && S.sect === 'eq', r: p.raw, u: used(o, i) || S.nb === i }))
+        .map((p, i) => ({ i, f: p.f, g: p.g, off: p.by, s: i === S.band && S.sect === 'eq', r: p.raw, u: used(o, i) || nbs.has(i) }))
         .filter(n => !n.r && n.u && (!n.off || S.sect === 'eq')),
       [
         ['hp', o.hp],

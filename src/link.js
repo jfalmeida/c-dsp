@@ -1478,7 +1478,10 @@ function apply(c, p, v) {
     if (v >= 0) {
       A[v][f] = i;
       const cp = { lq: ['peq'], lx: ['hp', 'lp'], lh: ['hp'], ll: ['lp'] }[f];
-      cp.forEach(x => (A[i][x] = clone(A[v][x]))); // "same as" means what it says: this one takes what the other has
+      // What is on screen goes to the other one. Only when this one has nothing and the other has something is it the other way round
+      const none = o => (f === 'lq' ? !o.peq.some((p, j) => used(o, j)) : cp.every(x => o[x].by)),
+        [to, from] = none(A[i]) && !none(A[v]) ? [i, v] : [v, i];
+      cp.forEach(x => (A[to][x] = clone(A[from][x])));
     }
   } else
     for (const x of ps) {

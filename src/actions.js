@@ -154,6 +154,7 @@ const A = {
       top = S.ch < 0 || S.tab !== 'tune';
     S.ch = i;
     S.nb = -1;
+    nbs.clear();
     const o = C().outs[i];
     if (!used(o, S.band))
       S.band = Math.max(
@@ -239,9 +240,10 @@ const A = {
   },
   addb() {
     const o = C().outs[S.ch],
-      j = o.peq.findIndex((p, j) => !used(o, j));
+      j = o.peq.findIndex((p, j) => !used(o, j) && !nbs.has(j));
     if (j < 0) return;
     S.band = S.nb = j;
+    nbs.add(j);
     change('addb', c => {
       for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, 1.41);
     });
@@ -349,12 +351,14 @@ const A = {
   },
   bzero() {
     S.nb = -1;
+    nbs.clear();
     change('z', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq[S.band] = pk();
     });
   },
   flat() {
     S.nb = -1;
+    nbs.clear();
     change('flat', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq = newOut('').peq;
     });
@@ -747,6 +751,7 @@ document.addEventListener('pointermove', e => {
   set(p + '.f', +f.toPrecision(3));
   last = { p: p + '.g', t: last.p === p + '.f' ? Date.now() : last.t };
   S.nb = S.band;
+  nbs.add(S.band);
   set(p + '.g', Math.round((dr.g - (dy / m.h) * (m.hi - m.lo)) * 2) / 2);
   last = { p: k, t: Date.now() };
   for (const x of ['f', 'g']) {
@@ -859,6 +864,7 @@ function boot(h) {
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
   S.nb = -1;
+    nbs.clear();
   S.dist = false;
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
