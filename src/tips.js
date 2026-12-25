@@ -22,7 +22,7 @@ const TA = {
   unsolo: 'Stops the solo.',
   mclr: 'Removes every marker from the graphs.',
   calc: 'Works out each delay from the distances, so that sound from every speaker reaches you together.',
-  addb: 'Adds an EQ band at 1 kHz. Then drag its point on the graph, or type its values.',
+  addb: 'Adds an EQ band at 1 kHz with Q 4.3. Then drag its point on the graph, or type its values.',
   bzero: 'Removes this band. Undo brings it back.',
   flat: 'Removes every EQ band of this speaker. Undo brings them back.',
   rew: 'Replaces the EQ of this speaker with the pasted filters, up to 10. Undo brings the old EQ back.',

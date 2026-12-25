@@ -245,7 +245,7 @@ const A = {
     S.band = S.nb = j;
     nbs.add(j);
     change('addb', c => {
-      for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, 1.41);
+      for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, 4.3);
     });
   },
   vol(d) {
