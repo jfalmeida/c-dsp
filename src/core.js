@@ -24,6 +24,8 @@ const F3 = [
 ];
 const next3 = (f, up) => (up ? (F3.find(x => x > f + 0.01) ?? 20000) : (F3.findLast(x => x < f - 0.01) ?? 10));
 const PT = { PK: 'Peak', SL: 'Low shelf', SH: 'High shelf', APF: 'All pass' };
+// The Q a band starts with, by shape. A shelf with a high Q overshoots by several dB
+const Q0 = { PK: 4.3, SL: 0.7, SH: 0.7, APF: 0.7 };
 // Coefficients [b0,b1,b2,a1,a2] with a1 and a2 negated, as the DSP expects them
 function peq({ t, f, q, g, raw }) {
   if (raw) return raw;

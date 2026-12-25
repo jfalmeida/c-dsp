@@ -1485,6 +1485,10 @@ function apply(c, p, v) {
     }
   } else
     for (const x of ps) {
+      if (/\.peq\.\d+\.t$/.test(x)) {
+        const o = get(c, x.slice(0, -2));
+        if (Q0[v] !== Q0[o.t]) o.q = Q0[v];
+      }
       put(c, x, v);
       if (/\.(f|g|q|t)$/.test(x)) {
         const o = get(c, x.replace(/\.\w+$/, ''));
