@@ -1,6 +1,6 @@
 # Acesso online
 
-Estado em 24/12/2026: a app inteira funciona pelo servidor, com escrita, testada só no simulador local do Cloudflare. Falta o Cloudflare verdadeiro e medir no carro.
+Estado em 25/12/2026: funciona no Cloudflare verdadeiro, com o Mac (`dsp_lab.py`, DSP falso) a fazer de ESP32. Medido no telemóvel do João, com 60 mensagens: 64 ms típico, 95% até 70 ms, pior 133 ms, nenhuma perdida, preset inteiro em 110 ms. Falta medir no Tesla e o DSP real.
 
 ## Porquê
 - Testes do João no Tesla, com o carro no hotspot do telemóvel (Android) e um servidor no telemóvel: em `10.194.176.186:8080` dá `ERR_CONNECTION_REFUSED` e o pedido não chega ao servidor. Com `10.194.176.186.nip.io`, igual. No telemóvel abre. Conclusão: o Tesla bloqueia a gama 10.x mesmo com nome.
@@ -70,6 +70,6 @@ Iguais na rede local e pelo servidor. O primeiro byte diz o que é; abaixo de `F
 100 000 pedidos por dia, e 20 mensagens recebidas contam como um. Uma página aberta envia no máximo um lote a cada 120 ms, e com a resposta são duas mensagens: gasta o dia em pelo menos 33 horas. Com a página escondida não envia nada.
 
 ## Falta
-1. Pôr o servidor no Cloudflare e medir no Tesla (`/test`), com o Mac no hotspot. Objetivo: metade das respostas em menos de 200 ms e 95% em menos de 600 ms. Os números ficam em `medidas.jsonl`.
+1. Medir no Tesla (`/test`). O Mac pode ficar em casa. Objetivo: metade das respostas em menos de 200 ms e 95% em menos de 600 ms. Os números ficam em `medidas.jsonl`.
 2. Teste em andamento, com cortes de rede.
 3. Firmware do ESP32, com este protocolo e as regras de `protocolo-usb.md`. A primeira configuração do Wi-Fi do hotspot faz-se também no Setup, e tem de funcionar com o DSP desligado.

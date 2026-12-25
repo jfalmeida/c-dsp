@@ -4799,7 +4799,7 @@ function head() {
       : lost
       ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
       : 'Simulation';
-  st.className = live() ? (dev && !ro ? 'ok' : 'wn') : lost ? 'no' : '';
+  st.className = live() ? (dev && !ro ? 'ok' : 'wn') : lost && !asleep ? 'no' : '';
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
   $('#lst').hidden = !ls;
