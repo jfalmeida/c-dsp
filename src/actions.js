@@ -26,9 +26,7 @@ function base() {
 }
 let turn = 0,
   tk = 0,
-  idle = 0,
-  used_ = Date.now();
-document.addEventListener('pointerdown', () => (used_ = Date.now()), true);
+  idle = 0;
 setInterval(() => {
   if (!S) return;
   const free = !q.length && !fly.some(x => !x.poll);
@@ -46,6 +44,8 @@ setInterval(() => {
     if (!w) total = 0;
   }
   if (document.hidden) return;
+  // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish
+  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !uns && !pl && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return sleep();
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
@@ -563,7 +563,7 @@ document.addEventListener('change', e => {
     return render();
   }
   const nv = parseFloat(t.value);
-  if (/^(cap|hold|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
+  if (/^(cap|hold|nap|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
   if (t.id === 'cap') {
     S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
     if (S.vol > S.cap) setVol(S.cap);
@@ -572,9 +572,15 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'hold') {
     S.hold = clamp(Math.round(nv), 0, 600);
-    note('set', { hold: S.hold });
+    note('set', { hold: S.hold, nap: S.nap });
     save();
     if (dev) plan(true);
+    render();
+  }
+  if (t.id === 'nap') {
+    S.nap = nv > 0 ? clamp(Math.round(nv), 10, 3600) : 0;
+    note('set', { hold: S.hold, nap: S.nap });
+    save();
     render();
   }
   if (t.id === 'guard') {
@@ -874,6 +880,7 @@ function boot(h) {
   S.cfg.forEach(c => c.ins.forEach(s => [s.hp, s.lp].forEach(x => XI[x.t] || (x.t = 'LR_4')))); // an input has room for two biquads
   S.vol = cur = Math.min(S.vol, S.cap);
   if (!(S.hold >= 0)) S.hold = 10;
+  if (!(S.nap >= 0)) S.nap = 120;
   if (!Array.isArray(S.mea)) {
     const o = S.mea;
     S.mea = [null, null, null, null];

@@ -42,6 +42,7 @@ async def until(f, t=8):
         if x: return x
         await asyncio.sleep(.04)
     return False
+async def say_is(g, x): return await g.evaluate("document.querySelector('#st').textContent") == x
 async def main():
     d = Fake(); hub = Hub(d, True, 0); hub.idle = 1.5; hub.projects = Projects(None); net = Net(); print_, sys.stdout = sys.stdout, sys.stdout
     web = await asyncio.start_server(hub.web, '127.0.0.1', PORT); slow = await asyncio.start_server(net.one, '127.0.0.1', SLOW)
@@ -129,6 +130,15 @@ async def main():
         q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 2, 0xCA, 0, 0, 0, 0]))); await asyncio.sleep(.05); say(8, 5, 0xFF, 0xD8, 1, 0, 60, 0); await asyncio.sleep(.05); a = q.done(); say(1); ok('a notice is not the answer to a write', not a and await q == b'\1')
         q = asyncio.ensure_future(R.request(seal([5, 5, 0xFF, 0xE9, 1]))); await asyncio.sleep(.05); say(5, 5, 0xFF, 0xD8, 0); await asyncio.sleep(.05); a = q.done(); say(5, 5, 0xFF, 0xE9, 24); ok('  nor is the answer to another read', not a and (await q)[4] == 24)
         q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 2, 0xCA, 0, 0, 0, 0]))); ok('no answer in time', await q is None); sent.clear(); q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 3, 0x32, 0, 0, 0, 0]))); await asyncio.sleep(.05); say(1); await asyncio.sleep(.05); say(5, 5, 0xFF, 0xA1, 98); await asyncio.sleep(.05); a = q.done(); say(1); ok('  and one that comes late is not given to the next write', not a and await q == b'\1' and [f[1] for f in sent] == [5, 0x13]); t.cancel()
+        # ---- a page left alone
+        for c in list(b.contexts): await c.close()
+        await until(lambda: not hub.pages, 6); knob(0); A = await page(); await T(A, "(S.hold=10,set('outs.6.gain',-3),1)"); f0 = flash(714 + 624); await A.evaluate("Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange',{bubbles:true}))")
+        ok('phone locked right after a change: saved, with its stamp', await until(lambda: flash(714 + 624) == -3, 3) and f0 != -3 and await until(lambda: T(A, '!q.length'), 3), flash(714 + 624)); await A.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange',{bubbles:true}))")
+        C = await page(); await A.click('#nav [data-v=setup]'); await A.fill('#nap', '10'); await A.press('#nap', 'Enter'); ok('the pause is the same on every page', await until(lambda: T(C, 'S.nap===10'), 3))
+        await T(C, "(A.solo({i:2}),1)"); say = lambda g: g.evaluate("document.querySelector('#st').textContent"); await asyncio.sleep(12)
+        ok('left alone with a solo on, the pages stay', (await say(A)).startswith('Live') and (await say(C)).startswith('Live')); await T(C, "(A.clr(),1)"); await C.close()
+        ok('left alone, a page lets go', await until(lambda: say_is(A, 'Paused'), 14), await say(A)); ok('  and the USB is let go', await until(lambda: not hub.pages, 4))
+        await A.screenshot(path=os.path.join(OUT, 'paused.png')); t = time.time(); await A.click('.sec h2 >> nth=0'); ok('  one touch brings it back', await live(A, 5), await say(A)); print('     back after %.1f s' % (time.time() - t)); await T(A, "(S.nap=120,1)")
         print('errors', er); await b.close()
     web.close(); slow.close(); net.cut()
     print('ALL OK' if not bad and not er else 'PROBLEMS: %s' % bad)

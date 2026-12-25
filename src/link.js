@@ -44,6 +44,7 @@ const fresh = () => ({
   sg: [0, 0, 0, 0],
   own: [0, 0, 0, 0], // presets that were read from the DSP or changed in this browser
   hold: 10,
+  nap: 120, // seconds without a touch until the page lets go of the DSP. 0: never
   host: '',
   hw: { ...HW },
 });
@@ -166,8 +167,9 @@ function tx(u, quiet) {
 }
 // Writes that belong to one preset. The bridge makes them only if the DSP is still on that one: the knob may have changed it a moment ago
 const bound = u => u[1] === 0x13 || u[1] === 0x30 || u[1] === 0x19 || (u[1] === 4 && u[3] >= 0xc8 && u[3] <= 0xd7);
-function pump() {
-  while (live() && q.length && (q[0].raw || fly.filter(x => !x.poll).length < 2)) {
+// all: the page is about to go, so nothing waits for the answers
+function pump(all) {
+  while (live() && q.length && (all || q[0].raw || fly.filter(x => !x.poll).length < 2)) {
     if (q[0].raw) {
       ws.send(q.shift());
       continue;
@@ -382,15 +384,26 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(nap);
   if (document.hidden)
     nap = setTimeout(() => {
-      if (!ws) return;
-      asleep = true;
-      closed(ws);
+      if (ws) sleep();
     }, 30000);
-  else if (asleep) {
-    asleep = false;
-    connect();
-  }
+  else wake();
 });
+function sleep() {
+  asleep = true;
+  closed(ws);
+}
+function wake() {
+  used_ = Date.now();
+  if (!asleep || document.hidden) return;
+  asleep = false;
+  waking = true;
+  connect();
+  head();
+}
+// Any touch counts as use, and brings back a page that had let go
+for (const x of ['pointerdown', 'keydown', 'wheel']) addEventListener(x, wake, { capture: true, passive: true });
+let used_ = Date.now(),
+  waking = false;
 let nap = 0;
 function open_(url) {
   if (ws) {
@@ -446,6 +459,7 @@ const hello = () => [rd(0xffd8, 4), rd(0xffe9, 1), rd(0xffe0, 1), rd(0xffa1, 1),
 // The DSP is there (the bridge says so, FB): forget what was known of it and ask
 function begin() {
   up = true;
+  waking = false;
   lost = false;
   away = '';
   wait = 2000;
@@ -510,7 +524,9 @@ function ended() {
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  lost
+  asleep || (waking && lost && !away)
+    ? 'Connecting again. Try in a moment.'
+    : lost
     ? ON && away !== 'dsp'
       ? 'The car is offline.'
       : 'The DSP is offline.'
@@ -639,7 +655,7 @@ for (const x of ['pagehide', 'visibilitychange'])
     if ((x === 'pagehide' || document.hidden) && live() && dev && fla && !ro) {
       sync0();
       commit();
-      if (q.length) ship(q.splice(0)); // no time to wait for the answers
+      pump(true);
     }
   });
 function note(k, v) {
@@ -997,6 +1013,11 @@ function noted(u) {
       S.hold = v.hold;
       save();
       if (dev) plan();
+      softR();
+    }
+    if (v.nap >= 0 && v.nap <= 3600 && v.nap !== S.nap) {
+      S.nap = v.nap;
+      save();
       softR();
     }
     return;

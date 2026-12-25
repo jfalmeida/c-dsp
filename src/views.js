@@ -409,6 +409,7 @@ ${sec(
     .join('')}</div>`,
 )}
 ${sec('Saving', 'A change is heard at once. It is written to the memory of the DSP when nothing has changed for this long, so that dragging a point does not write there dozens of times. With 0, every change is written at once, as the official plugin does. Until it is written, a change is lost if the DSP loses power.', `<div class="flds">${nf2('hold', 'Save after', S.hold, 's')}</div><div class="row" id="svr" ${uns ? '' : 'hidden'}><span class="note">There are changes not saved yet.</span><button class="b" data-a="savenow">Save now</button></div>`)}
+${sec('Pause', 'A page that nobody touches for this long lets go of the DSP, and comes back at the first touch. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
 ${sec('Limits', 'The app will not go past these. The ESP32 needs the same limits to protect the speakers.', `<div class="flds">${nf2('cap', 'Loudest volume', S.cap, 'dB')}${nf2('guard', 'Lowest tweeter high-pass', S.guard, 'Hz')}</div>`)}
 ${sec(
   'Subwoofer control',
@@ -508,7 +509,9 @@ function head() {
       : gl
         ? 'Go live'
         : 'Reading'
-    : lost
+    : asleep
+      ? 'Paused'
+      : lost
       ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
       : 'Simulation';
   st.className = live() ? (dev && !ro ? 'ok' : 'wn') : lost ? 'no' : '';

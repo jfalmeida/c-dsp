@@ -33,4 +33,4 @@ out = read('head.html') + '<style>\n' + css + '</style></head><body>\n' + read('
 open('../index.html', 'w').write(out)
 last = 'let drt = 0;'
 assert out.count(last) == 1
-open('../tests/test.html', 'w').write(out.replace(last, 'window.__t=x=>eval(x);' + last))
+open('../tests/test.html', 'w').write(out.replace(last, 'window.__t=x=>(used_=Date.now(),eval(x));' + last))

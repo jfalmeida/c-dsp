@@ -27,6 +27,9 @@ browser do Tesla --https/wss--> servidor (Cloudflare) <--wss-- ESP32 ou dsp_lab.
 
 Fazer o ponto 4 logo a seguir ao 2: o servidor aceita a password da primeira ponte que lhe aparece. Se alguém chegar antes, ou se a password se perder com o ESP32, apagar o Worker no Cloudflare e repetir. Trocar de ponte (do Mac para o ESP32) é escrever a mesma password na nova: a mais recente fica com o lugar.
 
+## Domínio próprio
+No Cloudflare, na mesma conta do domínio: o Worker > Settings > Domains & Routes > Add > Custom Domain. Depois, no Setup da app, trocar o endereço e escrever a mesma password (ou outra). A chave depende do endereço, por isso a ponte vai ao endereço antigo com a chave antiga, entrega a nova e passa para o novo. O endereço antigo tem de estar ligado nesse momento, e depois disso a password deixa de servir lá.
+
 ## Protocolo entre a ponte e o servidor
 - `GET /car` com `Authorization: Bearer <chave>`. Chave = PBKDF2-SHA256 da password (sem espaços nas pontas, NFC), 50 000 voltas, sal `c-dsp ` + endereço do servidor em minúsculas, 32 bytes em hexadecimal.
 - Respostas: 101 entra, 403 password errada (voltar a tentar de minuto a minuto), 429 demasiadas erradas (5 em 15 minutos por endereço; páginas e pontes contam à parte; repetir a mesma errada não conta).
@@ -52,6 +55,7 @@ Iguais na rede local e pelo servidor. O primeiro byte diz o que é; abaixo de `F
 ## Regras das páginas
 - Sem DSP ou sem ligação, os comandos ficam bloqueados. Também enquanto a página lê o preset.
 - Uma página escondida desliga-se ao fim de 30 s e volta a ligar-se quando aparece. O DSP não fica com o USB ligado por causa de um telemóvel no bolso.
+- Uma página visível em que ninguém toca durante 2 minutos larga o DSP ("Paused") e volta ao primeiro toque. O tempo muda-se em Setup > Pause (0 = nunca) e é comum a todas (nota `set`, campo `nap`). Não acontece com um solo ou "sem EQ" ligado, porque esses acabam quando a página sai.
 - Sem mexer durante 5 minutos, as perguntas periódicas pelo servidor passam a uma por segundo.
 - Mudar para um preset que este browser nunca leu: sem som até o ler, e pergunta antes de tocar se um tweeter estiver sem proteção.
 - Undo só desfaz o que esta página fez.

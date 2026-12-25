@@ -1096,15 +1096,17 @@ class Tunnel:
     def __init__(self, hub):
         self.hub, self.on, self.host, self.key, self.next = hub, False, "", None, None  # next: a new key the server does not have yet
         self.state, self.task, self.w, self.pages, self.polite = "off", None, None, {}, False
+        self.old = None  # the address and key used until now, while moving to another address of the same server
         try:
             d = json.load(open(TUNNEL))
             self.on, self.host, self.key, self.next = bool(d["on"]), str(d["host"]), d.get("key"), d.get("next")
+            self.old = d.get("old")
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
     def save(self):
         with open(os.open(TUNNEL, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump({"on": self.on, "host": self.host, "key": self.key, "next": self.next}, f)
+            json.dump({"on": self.on, "host": self.host, "key": self.key, "next": self.next, "old": self.old}, f)
 
     def status(self, err=None):
         d = {"on": self.on, "host": self.host, "set": bool(self.key or self.next), "st": self.state, "n": len(self.pages)}
@@ -1137,6 +1139,8 @@ class Tunnel:
             if not pw and (host != self.host or not (self.key or self.next)):
                 return send(self.status("pw"))
             if host != self.host:
+                if self.key:
+                    self.old = [self.host, self.key]
                 self.host, self.key, self.next = host, None, None  # a key only works with the address it was made for
             if pw:
                 k = hashlib.pbkdf2_hmac("sha256", pw.encode(), b"c-dsp " + host.encode(), 50000).hex()
@@ -1166,14 +1170,26 @@ class Tunnel:
                         print("online  %s %s" % (type(x).__name__, x))
                 if st != "key":
                     break
+            if st == "key" and self.old and self.next:
+                # Another address of the same server, which still has the key made for the old one. Tell it the new key there, and come back
+                try:
+                    st = await self.connect(self.old[1], self.old[0])
+                except (OSError, EOFError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError):
+                    st = "key"
+                if st == "moved":
+                    self.old = None
+                    self.save()
+                    print("online  endereco novo aceite: " + self.host)
+                    continue
             self.empty()
             wait = 1 if time.time() - t > 30 else min(30, wait * 2)
             self.tell(st if st in ("key", "many", "none", "other") else "wait")
             self.polite = st == "other"  # the newest bridge keeps the place. This one only comes back when there is none
             await asyncio.sleep({"key": 300, "many": 300, "other": 30}.get(st, wait))
 
-    async def connect(self, key):
-        here, (name, _, port) = self.here(self.host), self.host.partition(":")
+    async def connect(self, key, old=None):
+        host = old or self.host
+        here, (name, _, port) = self.here(host), host.partition(":")
         tls = None
         if not here:
             tls = ssl.create_default_context()
@@ -1184,17 +1200,22 @@ class Tunnel:
         try:
             nonce = base64.b64encode(os.urandom(16)).decode()
             w.write(("GET /car HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\n"
-                     "User-Agent: c-dsp\r\nAuthorization: Bearer %s\r\n%s\r\n" % (self.host, nonce, key, "X-Polite: 1\r\n" if self.polite else "")).encode())
+                     "User-Agent: c-dsp\r\nAuthorization: Bearer %s\r\n%s\r\n" % (host, nonce, key, "X-Polite: 1\r\n" if self.polite else "")).encode())
             code = int((await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)).split(b" ", 2)[1])
             if code != 101:
                 return {403: "key", 409: "other", 429: "many"}.get(code, "none")
             self.w = w
-            if key == self.key and self.next:
+            if old:
+                self.out(1, json.dumps({"key": self.next}).encode())
+            elif key == self.key and self.next:
                 self.out(1, json.dumps({"key": self.next}).encode())
             elif key == self.next:
                 self.key, self.next = key, None
                 self.save()
-            self.tell("on")
+            if not old:
+                self.old = None
+                self.save()
+                self.tell("on")
             seen = [time.time()]
 
             async def alive():
@@ -1225,7 +1246,13 @@ class Tunnel:
                 if not a & 128:
                     continue
                 if kind == 1 and buf != b"pong":
-                    self.told(json.loads(buf.decode()))
+                    m = json.loads(buf.decode())
+                    if old:
+                        if m.get("key") != "ok":
+                            continue
+                        self.key, self.next = self.next, None
+                        return "moved"
+                    self.told(m)
                 elif kind == 2 and len(buf) > 2 and int.from_bytes(buf[:2], "big") in self.pages:
                     self.pages[int.from_bytes(buf[:2], "big")].put(buf[2:])
         finally:

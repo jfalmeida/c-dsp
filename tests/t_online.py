@@ -134,6 +134,10 @@ async def main():
             # a page that loses the network without a goodbye: its side stays open and silent
             await G.close(); await until(lambda: T('tn.n===0')); await asyncio.sleep(.5)  # the wrong passwords above still block this address, so the page is made with a cookie from before
             z = await asyncio.open_connection('localhost', PORT); z[1].write(('GET /ws HTTP/1.1\r\nHost: %s\r\nOrigin: http://%s\r\nCookie: %s\r\n%s\r\n' % (HOST, HOST, v2, ''.join('%s: %s\r\n' % i for i in up.items()))).encode()); ok('a page opens and goes silent', await until(lambda: T('tn.n===1'))); t = time.time(); ok('it is dropped', await until(lambda: T('tn.n===0'), 45) and time.time() - t > 15, '(after %d s)' % (time.time() - t)); z[1].close()
+            # the same server at another address, as when a domain of one's own is added to it: the key depends on the address
+            H2 = ('localhost' if HOST.startswith('127') else '127.0.0.1') + HOST[HOST.index(':'):]
+            for h in (H2, HOST):
+                await A.fill('#tu', h); await A.fill('#tp', 'another horse'); await A.click('#tf button'); ok('moves to another address of the same server', await until(lambda: T("tn.st==='on'&&tn.host==='%s'" % h), 30) and json.load(open(TUN))['old'] is None and json.load(open(TUN))['next'] is None, open(TUN).read()[:60])
             H = await b.new_context(viewport={'width': 390, 'height': 800}, color_scheme='dark'); g = await H.new_page(); await g.goto('http://localhost:%d/' % LAB); await g.wait_for_timeout(1500); await g.click('#nav [data-v=setup]'); await g.wait_for_timeout(400); await g.locator('#tu').scroll_into_view_if_needed(); await g.screenshot(path=os.path.join(OUT, 'online_phone.png'))
             ok('nothing wider than a phone', await g.evaluate("document.querySelector('#view').scrollWidth<=innerWidth"))
             print('errors', er)
