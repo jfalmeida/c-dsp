@@ -10,7 +10,7 @@
 
 The app opens at http://localhost:8080. Ctrl+C to quit. The frames are kept in logs/.
 """
-import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, socket, ssl, struct, subprocess, sys, time, unicodedata, urllib.parse, webbrowser
+import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, signal, socket, ssl, struct, subprocess, sys, time, unicodedata, urllib.parse, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(HERE, "logs")
@@ -20,6 +20,7 @@ STATE = os.path.join(HERE, "fake_state.json")
 HELPER = "Contents/Resources/add/MiniDSP_47/MiniDSP.app/Contents/MacOS/MiniDsp"  # 47 is the USB product of the C-DSP 8x12 DL. The one in add/MiniDSP.app looks for another device
 TUNNEL = os.environ.get("DSP_LAB_TUNNEL") or os.path.join(HERE, "tunnel.json")
 PORT = 5333
+DIRAC = [os.environ["DSP_LAB_DIRAC"]] if os.environ.get("DSP_LAB_DIRAC") else ["/bin/bash", os.path.join(HERE, "dirac", "dirac.sh"), "usb", "open"]  # see "Dirac mode"
 
 
 # ---------- Protocol ----------
@@ -129,6 +130,8 @@ def describe(f):
     one = {0x17: "mute %d", 0x34: "source %d", 0x3F: "Dirac raw %d", 0x31: "hardware id", 0x35: "learn remote %d", 0x37: "remote buttons"}.get(c)
     if one:
         return one % f[2] if "%" in one else one
+    if c == 0x45:
+        return "end of the test signal"
     if c == 0x25:
         return "preset %d%s" % (f[2] + 1, ", with reset" if f[3] else "")
     return "command %02X" % c
@@ -583,6 +586,151 @@ class Real:
             return None
 
 
+# ---------- Dirac mode ----------
+class Dirac:
+    """A page asks for it (FB + {"dirac": true}). The bridge saves what is still to be saved, lets go of the DSP and gives it whole to the official
+    programs of miniDSP and Dirac, until a page stops it, or Dirac Live is closed. Meanwhile the pages only show. They are told the state in the "dirac"
+    of each FB: "start", "on" (the official program has the DSP), "end" (waiting for the last write), "" (not in this mode).
+    Here dirac/dirac.sh does it. The ESP32 will open port 5334 on the local network instead, for one computer, with the same states.
+    Dirac writes without changing the stamp of a preset, so the copies are thrown away."""
+    READS = {0x05, 0x14, 0x26, 0x31, 0x38, 0x3D, 0x40, 0x44, 0x46}
+    USB = os.path.join(HERE, "dirac", "build", "usb.log")
+    SETTLE = 1.5  # seconds without a write until an export is taken as finished
+
+    def __init__(self, hub):
+        self.hub, self.state, self.proc, self.free, self.noise, self.job, self.asked = hub, "", None, asyncio.Event(), False, None, False
+        self.free.set()
+
+    def tell(self, state=None):
+        if state is not None:
+            self.state = state
+        for p in list(self.hub.pages):
+            p.tell(False)
+
+    def say(self, code, why="", to=None):
+        """Something to tell the user: to one page, or to all."""
+        x = b"\xfb" + json.dumps({"said": code, "why": why[:200]}).encode()
+        for send in [to] if to else [p.send for p in self.hub.pages]:
+            send(x)
+
+    def want(self, on, send):
+        hub = self.hub
+        if on and not self.state:
+            if not isinstance(hub.dsp, Real) and not os.environ.get("DSP_LAB_DIRAC"):
+                return self.say("fake", to=send)
+            if hub.ro():
+                return self.say("ro", to=send)
+            if hub.clients - {p.send for p in hub.pages}:
+                return self.say("plugin", to=send)
+            self.state, self.asked = "start", False
+            self.job = asyncio.ensure_future(self.run())
+        elif not on and self.state in ("start", "on"):
+            self.asked = True
+            self.tell("end")
+
+    async def run(self):
+        hub, code, why = self.hub, "", ""
+        try:
+            print("dirac   starting")
+            t = time.time()
+            while any(p.ready and not p.q.empty() for p in hub.pages) and time.time() - t < 3:  # what the pages sent before is done first
+                await asyncio.sleep(0.05)
+            self.free.clear()
+            async with hub.turn:  # the one being done now ends
+                pass
+            for p in list(hub.pages):
+                p.again()
+            hub.gate = hub.gate or asyncio.Lock()
+            async with hub.gate:
+                if hub.is_open:
+                    await hub.shut()
+            hub.copies = {}
+            hub.to_disk()
+            code, why = await self.program()
+        except Exception as x:
+            code, why = "fail", str(x)
+            print("dirac   error: %r" % x)
+        finally:
+            await self.kill()
+            self.proc, self.state = None, ""
+            self.noise = True
+            self.tell()
+            self.free.set()
+            print("dirac   over" + (": " + (why or code) if code else ""))
+            if code:
+                self.say(code, why)
+
+    async def program(self):
+        """Until the official program ends or somebody stops it. Returns what there is to say about it."""
+        if self.asked:
+            return "", ""
+        self.proc = q = await asyncio.create_subprocess_exec(*DIRAC, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        begun, last = time.time(), []
+
+        async def read():
+            while True:
+                x = await q.stdout.readline()
+                if not x:
+                    return
+                x = x.decode("utf-8", "replace").strip()
+                if x.startswith("usbnet: connected") and self.state == "start":
+                    self.tell("on")
+                if x and " INFO " not in x:
+                    last[:] = (last + [x])[-3:]
+                    print("dirac   " + x[:200])
+
+        reader = asyncio.ensure_future(read())
+        try:
+            while not reader.done():
+                await asyncio.wait([reader], timeout=0.25)
+                if self.asked and time.time() - self.wrote(begun) > self.SETTLE:
+                    return "", ""  # Stop, and nothing is being written
+                if self.state == "start" and time.time() - begun > 60:
+                    return "fail", "It did not connect to the DSP in a minute."
+            if not self.asked and self.state == "start":
+                return "fail", last[-1] if last else "The program ended."
+            return ("cut", "") if time.time() - self.wrote(begun) < self.SETTLE else ("", "")
+        finally:
+            reader.cancel()
+
+    def wrote(self, begun):
+        """When the official program last wrote something in the DSP. The log has the time, the command and the size of each report."""
+        try:
+            with open(self.USB, "rb") as f:
+                f.seek(max(0, os.path.getsize(self.USB) - 6000))
+                for x in reversed(f.read().decode("ascii", "replace").splitlines()):
+                    m = re.fullmatch(r"([\d.]+) -> command (\w\w), \d+ bytes", x)
+                    if m and int(m[2], 16) not in self.READS:
+                        return max(float(m[1]), 0) if float(m[1]) > begun else 0
+        except OSError:
+            pass
+        return 0
+
+    async def kill(self):
+        """The whole group: the script, the official program and what holds the USB."""
+        q = self.proc
+        if not q:
+            return
+        for sig, limit in ((signal.SIGTERM, 4), (signal.SIGKILL, 2)):
+            try:
+                os.killpg(q.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+            try:
+                await asyncio.wait_for(q.wait(), limit)
+                break
+            except asyncio.TimeoutError:
+                pass
+        await asyncio.sleep(0.5)  # the system takes a moment to give the USB back
+
+    async def hush(self):
+        """If it was stopped in the middle of a measurement, the DSP may still be playing the test noise. This is what the official program sends to end it."""
+        if self.noise:
+            self.noise = False
+            f = seal([3, 0x45, 0x1C])
+            self.hub.note("bridge", f, await self.hub.dsp.request(f), "ends the test signal of Dirac")
+
+
 # ---------- A page, on the local network or through the server ----------
 class Page:
     """Has a queue and a task, so that a slow answer to one page does not hold the others, and its link can be read meanwhile. It is told when the
@@ -599,22 +747,26 @@ class Page:
         self.q.put_nowait(d)
 
     def tell(self, there):
-        self.send(b"\xfb" + json.dumps({"dsp": there, "ro": self.hub.ro()}).encode())
+        self.send(b"\xfb" + json.dumps({"dsp": there, "ro": self.hub.ro(), "dirac": self.hub.dirac.state}).encode())
 
     async def open(self):
+        await self.hub.dirac.free.wait()
         await self.hub.need()
         self.hub.left()  # in case the page went away meanwhile: closes the USB if nobody is there in a while
 
     async def run(self):
         hub = self.hub
+        if not hub.dirac.free.is_set():
+            self.tell(False)
         while True:
             try:
                 await asyncio.shield(self.open())
                 break
             except OSError as x:
-                print("usb     " + str(x))
-                self.tell(False)
-                await asyncio.sleep(5)
+                if hub.dirac.free.is_set():
+                    print("usb     " + str(x))
+                    self.tell(False)
+                    await asyncio.sleep(5)
         hub.clients.add(self.send)
         while not self.q.empty():  # asked before the DSP was there: too old to be of use
             self.q.get_nowait()
@@ -672,7 +824,7 @@ class Hub:
         self.coming = 0  # clients waiting for the link to open
         self.projects = Projects(None)
         self.turn = asyncio.Lock()  # one page at a time: a batch is not mixed with the frames of another page
-        self.locals, self.tunnel = set(), Tunnel(self)
+        self.locals, self.tunnel, self.dirac = set(), Tunnel(self), Dirac(self)
         os.makedirs(LOGS, exist_ok=True)
         for old in sorted(glob.glob(os.path.join(LOGS, "*.jsonl")))[:-20]:
             os.remove(old)
@@ -687,10 +839,13 @@ class Hub:
         try:
             self.gate = self.gate or asyncio.Lock()
             async with self.gate:
+                if not self.dirac.free.is_set():
+                    raise OSError("Dirac Live is using the DSP.")
                 if not self.is_open:
                     await self.dsp.open(self)
                     self.is_open = True
                     print("usb     on")
+                    await self.dirac.hush()
         finally:
             self.coming -= 1
 
@@ -1137,6 +1292,12 @@ class Hub:
 
     def settings(self, who, d, send):
         """FB. Works with the DSP away too."""
+        try:
+            x = json.loads(d[1:3000].decode()).get("dirac")
+        except (ValueError, AttributeError):
+            x = None
+        if x is not None:  # from any page: the ones on the internet had to know the password
+            return self.dirac.want(bool(x), send)
         if who == "app":  # Setup, Online access. Never from a page that came through the server
             return self.tunnel.settings(d[1:], send)
         try:  # the numbers of the page that measures the link
@@ -1684,6 +1845,9 @@ async def main(o):
         await asyncio.Event().wait()
     finally:
         web.close()
+        if hub.dirac.job and not hub.dirac.job.done():
+            hub.dirac.asked = True
+            await asyncio.wait([hub.dirac.job], timeout=20)
         if hub.tunnel.task:
             hub.tunnel.task.cancel()
         for p in list(hub.pages):

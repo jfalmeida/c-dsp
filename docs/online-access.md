@@ -50,6 +50,7 @@ The same on the local network and through the server. The first byte says what i
 - `FE` + one or more frames: a copy of what another page, or the bridge, wrote.
 - `FD` + JSON: notes between pages (see `usb-protocol.md`).
 - `FB` + JSON: state and settings of the bridge. Every page gets `{"dsp":true|false,"ro":…}`. Local pages also get `on`, `host`, `set`, `st`, `n`, and change them with `{"on","url","pw"}`; the key is never sent. A page that came through the server cannot change anything, only send measurements (`res`).
+- **Dirac mode.** `FB {"dirac":true}` from any page starts it, `FB {"dirac":false}` ends it. The bridge saves what is pending, releases the DSP and gives it whole to the official Dirac programs. Every `FB {"dsp":false,…}` carries `"dirac"`: `start`, `on`, `end` (it waits until nothing was written for 1.5 s) or empty. If it does not start, or the link ends within 1.5 s of a write, the pages get `{"said":"fake"|"ro"|"plugin"|"cut"|"fail","why":…}`. On the way out the bridge throws the preset copies away, because Dirac does not change the stamps, and sends `03 45 1C`, which ends the test signal if it was left playing. The ESP32 has to do the same, with TCP port 5334 open on the local network only, for one computer, and closed again when nobody connects.
 
 ## Rules of the pages
 - With no DSP or no link, the controls are locked. Also while the page reads the preset.

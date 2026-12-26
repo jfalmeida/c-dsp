@@ -3,12 +3,13 @@
 #   ./dirac.sh fake       simulated DSP: shows that the program loads the piece and talks through it. Dirac Live will not accept it
 #   ./dirac.sh usb        the DSP on the USB of this Mac, through usbnet and usbhost. Close the plugin and dsp_lab.py first
 #   ./dirac.sh ADDRESS    the DSP behind an ESP32 at that address
+#   ./dirac.sh usb open   also opens Dirac Live, and ends when it is closed. This is what the button in the app does
 # Works on a copy, in build/. The copy is signed again on this Mac, because the original does not let anything be loaded into it. The plugin in
 # Applications is not changed. PLUGIN=path/to/C-DSP-8x12-DL.app if it is not in Applications.
 set -u
 cd "$(dirname "$0")" || exit 1
 mode=${1:-}
-[ -z "$mode" ] && { sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 1; }
+[ -z "$mode" ] && { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1; }
 [ "$(uname)" = Darwin ] || { echo "This only runs on a Mac."; exit 1; }
 xcode-select -p >/dev/null 2>&1 || { echo "Apple's command line tools are missing. Run: xcode-select --install"; exit 1; }
 app=${PLUGIN:-$(find /Applications "$HOME/Applications" -maxdepth 4 -name 'C-DSP-8x12-DL.app' 2>/dev/null | head -1)}
@@ -27,7 +28,8 @@ codesign --force --sign - build/minidsp_dirac
 set +e
 
 host=
-trap '[ -n "$host" ] && kill "$host" 2>/dev/null' EXIT
+main=
+trap '[ -n "$main" ] && kill "$main" 2>/dev/null; [ -n "$host" ] && kill "$host" 2>/dev/null' EXIT
 trap 'exit 130' INT TERM
 to=127.0.0.1:5334
 case $mode in
@@ -45,4 +47,28 @@ fi
 echo "Starting minidsp_dirac. When it says it is connected to the DSP, open Dirac Live. Ctrl+C to stop."
 echo "Logs: build/program.log, build/usb.log (commands and sizes only), build/host.log"
 shift
-USBNET=$to USBNET_LOG="$PWD/build/usb.log" DYLD_INSERT_LIBRARIES="$PWD/build/usbnet.dylib" ./build/minidsp_dirac "$@" 2>&1 | tee build/program.log
+show=
+[ "${1:-}" = open ] && { show=1; shift; }
+: > build/program.log
+USBNET=$to USBNET_LOG="$PWD/build/usb.log" DYLD_INSERT_LIBRARIES="$PWD/build/usbnet.dylib" ./build/minidsp_dirac "$@" <&0 > >(tee build/program.log) 2>&1 &
+main=$!
+if [ -n "$show" ]; then
+  for _ in $(seq 40); do
+    grep -q "Started upnp" build/program.log && break
+    kill -0 "$main" 2>/dev/null || break
+    sleep 0.5
+  done
+  if grep -q "Started upnp" build/program.log; then
+    live=${DIRACLIVE:-/Applications/Dirac/Live/DiracLive.app}
+    open "$live" || echo "Dirac Live was not found. Open it by hand."
+    seen= away=0
+    while kill -0 "$main" 2>/dev/null; do
+      if pgrep -x DiracLive >/dev/null; then seen=1; away=0; elif [ -n "$seen" ]; then away=$((away + 1)); fi
+      [ "$away" -ge 3 ] && { echo "Dirac Live was closed."; break; }
+      sleep 1
+    done
+  fi
+  kill "$main" 2>/dev/null
+fi
+wait "$main"
+main=

@@ -2880,6 +2880,8 @@ let up = false, // the bridge is there, and the DSP with it
   lost = ON, // it was there, or should be: nothing can be changed until it is back
   away = '', // online: who is missing, the car or the DSP
   ro = false, // the bridge only reads
+  dm = '', // Dirac Live has the DSP: start, on, end. The bridge says so
+  dmE = '', // how the last time went, if not well
   fly = [],
   seq = 0,
   missed = false;
@@ -3110,7 +3112,7 @@ function closed(w, code) {
   clearInterval(beat);
   clearTimeout(opening);
   ws = null;
-  away = '';
+  away = dm = '';
   const was = up || rt || lost;
   try {
     w.close();
@@ -3179,6 +3181,7 @@ function open_(url) {
       if (e.data === 'pong') return;
       if (!JSON.parse(e.data).car) {
         away = 'car';
+        dm = '';
         if (up) ended();
         else head();
       } else if (!up) {
@@ -3269,7 +3272,9 @@ function ended() {
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  asleep
+  dm
+    ? { start: 'Dirac Live is starting.', on: 'Dirac Live is using the DSP. Press Stop to change anything here.' }[dm] || 'Dirac Live is stopping.'
+    : asleep
     ? 'Paused. Press Reconnect first.'
     : waking && lost && !away
     ? 'Connecting again. Try in a moment.'
@@ -4585,7 +4590,9 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
           .filter(Boolean)
           .join(' + '),
       ln = (w, d) => `<svg viewBox="0 0 44 10" aria-hidden="true"><path d="M1 5H43" stroke-width="${w}"${d ? ' stroke-dasharray="6 5"' : ''}/></svg>`;
-    const st = !L
+    const st = dm
+      ? { start: 'Dirac Live opens on the computer in a moment.', on: 'Measure and export in Dirac Live, on the computer. When you finish, close it or press Stop, and the new filter is read from the DSP.' }[dm] || 'Dirac Live is stopping.'
+      : !L
       ? 'Connect the DSP to see the filter of this preset.'
       : !dsN[S.p]
         ? 'Reading.'
@@ -4602,7 +4609,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
       !M && (s || !L)
         ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p><label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label></div>`
         : '';
-    return `<div class="row sp"><h1>Dirac</h1>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div><p class="note">${st}</p>${miss}
+    return `<div class="row sp"><h1>Dirac</h1>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div><p class="note">${st}</p>${dmE ? `<p class="wrn" role="status">${esc(dmE)}</p>` : ''}${L && !ro ? '<div class="row"><button class="b" data-a="md">Measure with Dirac Live</button></div>' : ''}${miss}
 ${D.length ? `<div class="leg">${M ? `<span>${ln(1.5)}Measured</span>` : ''}${F ? `<span>${ln(2, 1)}Dirac filter</span>` : ''}${M && F ? `<span>${ln(4)}Expected result</span>` : ''}</div><div class="dgr">${D.map(d => `<section style="--c:${dcol(d)}"><div class="row sp"><h2>${esc(who(d))}</h2><span class="note">Dirac ${d + 1}</span></div><svg class="ch" id="dc${d}" role="img" aria-label="${esc(who(d))}: ${[M?.c[d] ? 'measured' : '', F?.v[d] ? 'Dirac filter' : '', M?.c[d] && F?.v[d] ? 'expected result' : ''].filter(Boolean).join(', ')}"></svg>${F?.g[d] != null ? `<p class="note">Level ${F.g[d] > 0 ? '+' : ''}${nf(F.g[d])} dB and delay ${nf(F.d[d] / 48, 2)} ms, set by the calibration.</p>` : ''}</section>`).join('')}</div>` : ''}
 ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than this measurement.</strong> If you only redid the filter, all is well. If you measured again, open the project again. ' : ''}Measured with the filters the DSP had that day: ${meaT(M)} If you change crossovers or EQ, measure again. The expected result is the measurement plus the filter, worked out here.${S.dirac ? '' : ' Dirac is off now, so what you hear is the measured line.'}</p><div class="row"><label class="t" for="fd">Open another project<input type="file" id="fd" accept=".liveproject"></label><button class="t" data-a="nomea">Remove the measurement</button></div>` : ''}`;
   },
@@ -4842,7 +4849,9 @@ function head() {
   $('#hm').setAttribute('aria-pressed', S.mute);
   $('#hm').textContent = S.mute ? 'Muted' : 'Mute';
   const st = $('#st');
-  st.textContent = live()
+  st.textContent = dm
+    ? 'Dirac Live'
+    : live()
     ? dev
       ? ro
         ? 'Read only'
@@ -4857,14 +4866,16 @@ function head() {
       : lost
       ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
       : 'Simulation';
-  st.className = live() ? (dev && !ro ? 'ok' : 'wn') : lost && !asleep ? 'no' : '';
+  st.className = dm ? 'wn' : live() ? (dev && !ro ? 'ok' : 'wn') : lost && !asleep ? 'no' : '';
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
   $('#lst').hidden = !ls;
   // While nothing can be changed: say why, and grey out what does not answer. A bench that only reads says so at the top, and everything can be seen
   {
     const e = $('#wait'),
-      w = asleep
+      w = dm
+        ? { start: 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
+        : asleep
         ? 'Paused, to leave the DSP free. What you see is from before.'
         : waking && lost && !away
           ? 'Connecting again.'
@@ -4873,7 +4884,9 @@ function head() {
             : '';
     e.hidden = !w;
     if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
-    e.lastChild.hidden = !asleep;
+    e.lastChild.hidden = dm ? dm === 'end' : !asleep;
+    e.lastChild.textContent = dm ? 'Stop' : 'Reconnect';
+    e.lastChild.dataset.a = dm ? 'mdoff' : 'wake';
     $('#app').classList.toggle('held', !!w);
     $('#ps').disabled = !!w || (lost && !asleep);
   }
@@ -5221,10 +5234,28 @@ function tunned(u) {
   }
   // Whether the bridge has the DSP
   if ('dsp' in m) {
+    const was = dm;
     ro = !!m.ro;
+    dm = m.dirac || '';
+    if (dm) dmE = '';
+    waking = !!was && !dm; // the bridge is taking the DSP back
     if (up) ended();
-    away = 'dsp';
-    return m.dsp ? begin() : head();
+    away = waking ? '' : 'dsp';
+    if (m.dsp) return begin();
+    return was !== dm ? render() : head();
+  }
+  // Dirac mode could not start, or ended badly
+  if (m.said) {
+    const t =
+      {
+        fake: 'Dirac Live needs the real DSP. This one is simulated.',
+        ro: 'This bench only reads. Start it with --write.',
+        plugin: 'The official plugin is connected. Close it first.',
+        cut: 'Dirac Live ended while it was writing. The last filter may be incomplete: export it again.',
+      }[m.said] || 'Dirac Live did not start. ' + (m.why || '');
+    toast(t);
+    if (m.said === 'cut' || m.said === 'fail') dmE = t;
+    return S.tab === 'dirac' ? softR() : 0;
   }
   if (!('on' in m)) return;
   tn = m;
@@ -5509,7 +5540,27 @@ const A = {
   wake() {
     wake();
   },
+  md() {
+    const o = risky(C());
+    ask(
+      'Measure with Dirac Live?',
+      `Dirac Live opens on the computer and gets the DSP. Until you close it or press Stop, this app only shows. Preset ${S.p + 1} is in use now. The test signal does not follow the volume limit of this app, so start low.${o ? ` Check ${o.name} first. ${why(o)}` : ''}`,
+      'Start',
+      () => {
+        if (dev && fla) {
+          sync0();
+          commit();
+        }
+        dmE = '';
+        tunTx({ dirac: true });
+      },
+    );
+  },
+  mdoff() {
+    tunTx({ dirac: false });
+  },
   tolink() {
+    if (dm) return A.go({ k: 'tab', v: 'dirac' });
     if (asleep) return wake();
     if (live() && !dev) return gl ? golive() : 0;
     if (live() && uns) return commit();
@@ -5805,7 +5856,7 @@ const A = {
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
 const stop = any => {
   const w = locked();
   if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read
@@ -6210,6 +6261,8 @@ const TA = {
   mute: 'Silences every output of the DSP. Tap again to bring the sound back.',
   clr: 'You are hearing a solo or a bypassed EQ, which is only for comparing. Tap to hear the full system again.',
   all12: 'Every speaker together: their curves, levels and timing.',
+  md: 'Gives the DSP to Dirac Live, to measure in the car with the microphone. What is not saved yet is saved first.',
+  mdoff: 'Ends Dirac Live. If it is writing a filter, this waits for the end.',
   dirac: 'Dirac Live room correction. Off plays without the correction filters, to compare. The gain and delay from the calibration stay on.',
   nqall: 'Bypasses the EQ of every speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   nq: 'Bypasses the EQ of this speaker so you can compare. It only changes what you hear: the preset stays as it is.',

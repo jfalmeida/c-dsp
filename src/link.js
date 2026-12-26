@@ -136,6 +136,8 @@ let up = false, // the bridge is there, and the DSP with it
   lost = ON, // it was there, or should be: nothing can be changed until it is back
   away = '', // online: who is missing, the car or the DSP
   ro = false, // the bridge only reads
+  dm = '', // Dirac Live has the DSP: start, on, end. The bridge says so
+  dmE = '', // how the last time went, if not well
   fly = [],
   seq = 0,
   missed = false;
@@ -366,7 +368,7 @@ function closed(w, code) {
   clearInterval(beat);
   clearTimeout(opening);
   ws = null;
-  away = '';
+  away = dm = '';
   const was = up || rt || lost;
   try {
     w.close();
@@ -435,6 +437,7 @@ function open_(url) {
       if (e.data === 'pong') return;
       if (!JSON.parse(e.data).car) {
         away = 'car';
+        dm = '';
         if (up) ended();
         else head();
       } else if (!up) {
@@ -525,7 +528,9 @@ function ended() {
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  asleep
+  dm
+    ? { start: 'Dirac Live is starting.', on: 'Dirac Live is using the DSP. Press Stop to change anything here.' }[dm] || 'Dirac Live is stopping.'
+    : asleep
     ? 'Paused. Press Reconnect first.'
     : waking && lost && !away
     ? 'Connecting again. Try in a moment.'

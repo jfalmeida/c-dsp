@@ -11,10 +11,28 @@ function tunned(u) {
   }
   // Whether the bridge has the DSP
   if ('dsp' in m) {
+    const was = dm;
     ro = !!m.ro;
+    dm = m.dirac || '';
+    if (dm) dmE = '';
+    waking = !!was && !dm; // the bridge is taking the DSP back
     if (up) ended();
-    away = 'dsp';
-    return m.dsp ? begin() : head();
+    away = waking ? '' : 'dsp';
+    if (m.dsp) return begin();
+    return was !== dm ? render() : head();
+  }
+  // Dirac mode could not start, or ended badly
+  if (m.said) {
+    const t =
+      {
+        fake: 'Dirac Live needs the real DSP. This one is simulated.',
+        ro: 'This bench only reads. Start it with --write.',
+        plugin: 'The official plugin is connected. Close it first.',
+        cut: 'Dirac Live ended while it was writing. The last filter may be incomplete: export it again.',
+      }[m.said] || 'Dirac Live did not start. ' + (m.why || '');
+    toast(t);
+    if (m.said === 'cut' || m.said === 'fail') dmE = t;
+    return S.tab === 'dirac' ? softR() : 0;
   }
   if (!('on' in m)) return;
   tn = m;

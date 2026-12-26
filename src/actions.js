@@ -228,7 +228,27 @@ const A = {
   wake() {
     wake();
   },
+  md() {
+    const o = risky(C());
+    ask(
+      'Measure with Dirac Live?',
+      `Dirac Live opens on the computer and gets the DSP. Until you close it or press Stop, this app only shows. Preset ${S.p + 1} is in use now. The test signal does not follow the volume limit of this app, so start low.${o ? ` Check ${o.name} first. ${why(o)}` : ''}`,
+      'Start',
+      () => {
+        if (dev && fla) {
+          sync0();
+          commit();
+        }
+        dmE = '';
+        tunTx({ dirac: true });
+      },
+    );
+  },
+  mdoff() {
+    tunTx({ dirac: false });
+  },
   tolink() {
+    if (dm) return A.go({ k: 'tab', v: 'dirac' });
     if (asleep) return wake();
     if (live() && !dev) return gl ? golive() : 0;
     if (live() && uns) return commit();
@@ -524,7 +544,7 @@ const A = {
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
 const stop = any => {
   const w = locked();
   if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read

@@ -45,7 +45,7 @@ Static analysis of `upgrade2.hex` (PIC32), December 2026. What has been checked 
 | 0x3D | Reads the flash, 24-bit address | Yes |
 | 0x3F | Dirac on or off (waits 300 ms) | Yes |
 | 0x42 | **Master and sub volume** | Yes |
-| 0x43, 0x44, 0x45 | Test signal of the Dirac measurement: play, is it playing, stop | No |
+| 0x43, 0x44, 0x45 | Test signal of the Dirac measurement: play, is it playing, stop (`03 45 1C`) | Only the stop, by the bridge, after Dirac mode |
 | 0x46 | Reads 35 bytes, not identified | No |
 | 0x49 | Not identified; erases and writes flash | **Never** |
 

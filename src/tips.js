@@ -15,6 +15,8 @@ const TA = {
   mute: 'Silences every output of the DSP. Tap again to bring the sound back.',
   clr: 'You are hearing a solo or a bypassed EQ, which is only for comparing. Tap to hear the full system again.',
   all12: 'Every speaker together: their curves, levels and timing.',
+  md: 'Gives the DSP to Dirac Live, to measure in the car with the microphone. What is not saved yet is saved first.',
+  mdoff: 'Ends Dirac Live. If it is writing a filter, this waits for the end.',
   dirac: 'Dirac Live room correction. Off plays without the correction filters, to compare. The gain and delay from the calibration stay on.',
   nqall: 'Bypasses the EQ of every speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   nq: 'Bypasses the EQ of this speaker so you can compare. It only changes what you hear: the preset stays as it is.',
