@@ -52,4 +52,21 @@ async def main():
     await h.one('app', seal([4, 0x25, 0, 1]), B); ok('  and the copy has it', await read(B) == now(0))
     async def no(f): return b'\xff' if f[1] == 0x13 else await req(f)
     d.request = no; await h.one('app', seal([9, 0x13, 0x80, 2, 0xCA, *struct.pack('<f', -1)]), A); d.request = req; ok('a write the DSP refuses is not in the copy', await read(A) == now(0))
+    # Kept in a file for the next time, only with the real DSP
+    import tempfile, json; dsp_lab.COPIES = os.path.join(tempfile.mkdtemp(), 'copies.json'); m = [0]; dead = [False]
+    class R(dsp_lab.Real):
+        def __init__(s): pass
+        async def request(s, f):
+            m[0] += f[1] == 8; return None if dead[0] else await real(f)
+    async def again(what, want, reads):
+        nonlocal h
+        h = Hub(R(), True, None); h.limit = lambda: 0; m[0] = 0; got = await read(A); ok(what, got == now(d.mem[0xFFD8]) and m[0] == reads, m[0], got == now(d.mem[0xFFD8]))
+    W = lambda v, fl=0xC0: seal([9, 0x13, fl, 2, 0xCA, *struct.pack('<f', v)]); on = lambda: json.load(open(dsp_lab.COPIES))
+    d.request = real; await again('first time ever: read', 0, 146); await again('next time: from the file', 0, 0)
+    await h.one('app', seal([5, 5, 0xFF, 0xD8, 1])); await h.one('app', W(-9, 0xA0), A); ok('only playing: the file stays', '0' in on())
+    await h.one('app', W(-9), A); ok('while saving, the preset is not in the file', '0' not in on())
+    await again('  stopped half way: read again', 0, 146); await h.one('app', seal([5, 5, 0xFF, 0xD8, 1])); await h.one('app', W(-11), A); await h.one('app', seal([8, 4, 0xFF, 0xC8, 9, 9, 9, 9]), A)
+    await again('saved to the end: from the file, with the change', 0, 0)
+    d.sets[0][714] = struct.pack('<f', -2); d.mem[0xFFC8:0xFFCC] = b'\5\5\5\5'; await again('changed by the plugin meanwhile: read again', 0, 146)
+    open(dsp_lab.COPIES, 'w').write('{"0": {"values": "00"}}'); await again('a broken file: read again', 0, 146)
 asyncio.run(main()); sys.exit(len(bad))

@@ -15,6 +15,7 @@ import argparse, asyncio, base64, glob, hashlib, json, math, os, random, re, soc
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(HERE, "logs")
 LEARNED = os.path.join(HERE, "learned.json")
+COPIES = os.path.join(HERE, "copies.json")
 STATE = os.path.join(HERE, "fake_state.json")
 HELPER = "Contents/Resources/add/MiniDSP_47/MiniDSP.app/Contents/MacOS/MiniDsp"  # 47 is the USB product of the C-DSP 8x12 DL. The one in add/MiniDSP.app looks for another device
 TUNNEL = os.environ.get("DSP_LAB_TUNNEL") or os.path.join(HERE, "tunnel.json")
@@ -664,6 +665,8 @@ class Hub:
         self.is_open, self.gate, self.idle, self.bye, self.pages = False, None, 10, None, set()
         self.unsaved, self.undo, self.preset = {}, {}, None  # by address: (page, frame). See "What is still to be saved"
         self.copies, self.places, self.fill = {}, {}, None  # see "Copies of the presets"
+        self.dirt, self.ondisk = set(), None
+        self.from_disk()
         self.seen = {}
         self.target, self.ramp, self.last = None, None, 0  # volume on its way up, in the units of the DSP: half dB down from the maximum
         self.coming = 0  # clients waiting for the link to open
@@ -741,6 +744,40 @@ class Hub:
     # Copies of the presets. Reading one from the DSP takes 146 questions of 28 ms, 4 seconds. So the bridge keeps what it read, puts in it what is
     # saved after that, and answers the next reading itself. A copy only counts while its stamp is the one in the DSP: whoever else changes a preset
     # (the official plugin) writes a new stamp. What is not understood throws the copies away. The ESP32 can do the same: 8.4 kB per preset.
+    # They are kept in copies.json for the next time too, only with the real DSP. A preset leaves the file before anything is saved in it, and comes back
+    # with the new stamp: if this program dies half way, the next one reads that preset again.
+    def from_disk(self):
+        if not isinstance(self.dsp, Real):
+            return
+        try:
+            for p, x in json.load(open(COPIES)).items():
+                b = {1: bytearray.fromhex(x["values"]), 2: bytearray.fromhex(x["filters"])}
+                if int(p) in range(4) and len(b[1]) == 7 + 4 * 1976 and b[2][0] == 5 and len(b[2]) == (b[2][1] << 8 | b[2][2]) and len(x["stamp"]) == 8:
+                    self.copies[int(p)] = {"p": int(p), "stamp": bytes.fromhex(x["stamp"]), "at": {1: int(x["at"][0]), 2: int(x["at"][1])}, "b": b}
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            self.copies = {}
+
+    def to_disk(self):
+        if not isinstance(self.dsp, Real):
+            return
+        c = {p: x for p, x in self.copies.items() if p not in self.dirt and x["stamp"] not in (bytes(4), b"\xff" * 4)}
+        k = sorted((p, x["stamp"]) for p, x in c.items())
+        if k == self.ondisk:
+            return
+        try:
+            with open(COPIES + ".new", "w") as o:
+                json.dump({p: {"stamp": x["stamp"].hex(), "at": [x["at"][1], x["at"][2]], "values": x["b"][1].hex(), "filters": x["b"][2].hex()} for p, x in c.items()}, o)
+            os.replace(COPIES + ".new", COPIES)
+            self.ondisk = k
+        except OSError as x:
+            print("        the copies of the presets could not be kept: %s" % x)
+
+    def soil(self, f):
+        """Before a write: the copy in the file will not be true any more."""
+        if f[1] in (0x13, 0x30) and not f[2] & 0x20 or f[1] == 0x19:
+            self.dirt |= {self.preset} if self.preset is not None else {0, 1, 2, 3}
+            self.to_disk()
+
     async def reading(self, f, page):
         """With the turn taken. The answer to an 08 from the copy, or None if it has to come from the DSP."""
         sec = f[2] & 127
@@ -791,6 +828,8 @@ class Hub:
         if sec == 2 and len(b) > 2 and len(b) >= (b[1] << 8 | b[2]):
             if len(c["b"][1]) == 7 + 4 * 1976 and b[0] == 5 and len(b) == (b[1] << 8 | b[2]):
                 self.copies[c["p"]] = c
+                self.dirt.discard(c["p"])
+                self.to_disk()
             self.fill = None
 
     def follow(self, f):
@@ -800,6 +839,7 @@ class Hub:
             x = self.copies.get((f[3] - 0xC8) // 4)
             if x and f[0] == 8 and f[3] % 4 == 0:
                 x["stamp"] = bytes(f[4:8])
+                self.dirt.discard((f[3] - 0xC8) // 4)
             elif x:
                 self.copies.pop((f[3] - 0xC8) // 4)
         elif c in (0x13, 0x30, 0x19):
@@ -830,6 +870,7 @@ class Hub:
     def wrote(self, f):
         """A write got to the DSP."""
         self.follow(f)
+        self.to_disk()
         if f[1] in (0x13, 0x30):
             n = (f[0] - 5) // 4 if f[1] == 0x13 else 1
             for k in range(n):
@@ -844,6 +885,7 @@ class Hub:
 
     async def sure(self, f):
         """One of our own frames, with the turn taken. Tries three times."""
+        self.soil(f)
         for _ in range(3):
             rep = await self.dsp.request(f)
             if is_write(f):
@@ -931,6 +973,7 @@ class Hub:
             return rep, None
         if who == "plugin" and is_write(f) and f[1] in (0x13, 0x30, 0x19):
             self.copies, self.fill = {}, None
+        self.soil(f)
         rep = await self.dsp.request(f)
         if f[1] == 0x08:
             self.learn(f, rep, page)
@@ -945,6 +988,7 @@ class Hub:
             return rep, None
         if rep is None or f[1] in (0x13, 0x30, 0x19, 0x04) and rep != b"\1":  # not known what the flash holds now
             self.copies, self.fill = {}, None
+            self.to_disk()
         if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
             return None, seal([3, 7, 2])
         self.wrote(f)

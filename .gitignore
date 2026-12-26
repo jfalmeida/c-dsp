@@ -5,6 +5,7 @@ tune.xml
 logs/
 fake_state.json
 learned.json
+copies.json
 tests/out/
 __pycache__/
 .DS_Store
