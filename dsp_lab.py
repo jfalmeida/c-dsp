@@ -295,7 +295,7 @@ class Fake:
         # newest one, so that its measurement shows. The filter is always made up here, and the description says so.
         P = [x for x in projects.files() if x[1]] if projects else []
         self.project = P[0][0] if P else None
-        name, when = (os.path.splitext(os.path.basename(P[0][0]))[0], int(P[0][2])) if P else ("Exemplo", 1766577600)
+        name, when = (os.path.splitext(os.path.basename(P[0][0]))[0], int(P[0][2])) if P else ("Example", 1766577600)
         m[0xF000:0xF800] = bytes(2048)
         for at, x in ((0xF000, b"\x10\x01\0" + name.encode()[:33] + b"\0Filter made up by the simulated DSP\0" + when.to_bytes(8, "big")),
                       (0xF200, b"\x01Example 2\0Filter made up by the simulated DSP\0" + (1766577600).to_bytes(8, "big"))):
@@ -480,43 +480,63 @@ class Fake:
         return b"\x01"
 
 
-# ---------- Real DSP, through the USB helper of the official plugin ----------
+# ---------- Real DSP ----------
 class Real:
-    title = "Real DSP over USB"
+    """The DSP on the USB of this Mac, through dirac/usbhost, which passes the 64-byte reports whole. An answer takes about 2 ms."""
+    title, port, name = "Real DSP over USB", 5334, "usbhost"
 
-    def __init__(self, path):
+    def __init__(self, path=None):
         self.path, self.fut, self.cmd, self.proc, self.late = path, None, b"", None, False
         self.lock = asyncio.Lock()
         self.learned = {}
 
     def find(self):
-        path = self.path or next(iter(glob.glob("/Applications/C-DSP-8x12-DL.app/" + HELPER) + glob.glob("/Applications/*/C-DSP-8x12-DL.app/" + HELPER)
-                                      + glob.glob(os.path.expanduser("~/Applications/C-DSP-8x12-DL.app/") + HELPER)), None)
-        if not path:
-            sys.exit("The C-DSP-8x12-DL plugin is not in Applications. Give the helper with --helper PATH.")
-        self.path = path
+        self.path = self.path or os.environ.get("DSP_LAB_USBHOST")
+        if self.path:
+            return
+        c, out = os.path.join(HERE, "dirac", "usbhost.c"), os.path.join(HERE, "dirac", "build", "usbhost")
+        if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(c):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            try:
+                subprocess.run(["clang", "-O2", c, "-o", out, "-framework", "CoreFoundation", "-framework", "IOKit"], check=True)
+            except (OSError, subprocess.CalledProcessError):
+                sys.exit("dirac/usbhost.c could not be built. Run: xcode-select --install. Or use --helper, which needs the official plugin and is slower.")
+        self.path = out
 
     async def open(self, hub):
-        """Start the helper and wait for it to see the DSP. Gives up after a minute; the next page tries again."""
-        self.hub = hub
+        """Start the program that holds the USB and wait for it to have the DSP. Gives up after a minute; the next page tries again."""
+        self.hub, why = hub, ""
         print("Connecting to the DSP. If it takes long, check the USB cable, the power, and whether the official plugin or Dirac is open.")
         for _ in range(60):
             if not self.proc or self.proc.poll() is not None:
                 self.proc = subprocess.Popen([self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TERM="xterm"),
-                                             start_new_session=True)  # Ctrl+C is for us: there may be something to save before the helper goes
+                                             start_new_session=True)  # Ctrl+C is for us: there may be something to save before it goes
             try:
-                self.r, self.w = await asyncio.open_connection("127.0.0.1", PORT)
-                break
-            except OSError:
-                await asyncio.sleep(1)
+                self.r, self.w = await asyncio.open_connection("127.0.0.1", self.port)
+                x = await asyncio.wait_for(self.greet(), 5)
+                if not x:
+                    break
+                self.w.close()
+                if x != why:
+                    print("usb     " + x)
+                why = x
+            except (OSError, EOFError, asyncio.TimeoutError):
+                pass
+            await asyncio.sleep(1)
         else:
             self.stop()
-            raise OSError("The helper did not find the DSP in 60 seconds.")
+            raise OSError("The DSP was not found in 60 seconds. " + why)
         self.late = False
         self.task = asyncio.ensure_future(self.read())
 
+    async def greet(self):
+        """Returns why the DSP cannot be used, or nothing."""
+        self.w.write(b"CDSP-USB 1\n")
+        x = (await self.r.readline()).decode("ascii", "replace").strip()
+        return "" if x == "OK" else x[3:] or "No answer from " + self.name + "."
+
     async def close(self):
-        """Let go of the USB: first our side of the TCP link, so that port 5333 is free at once for the next time, then the helper."""
+        """Let go of the USB: first our side of the TCP link, so that the port is free at once for the next time, then the program."""
         self.task.cancel()
         self.w.close()
         await asyncio.sleep(0.3)
@@ -531,17 +551,22 @@ class Real:
                 self.proc.kill()
         self.proc = None
 
+    async def take(self):
+        """The next answers. A report is always 64 bytes: past the answer there is old data, and the last byte is a counter. 39 says 4 but has 10."""
+        x = await self.r.readexactly(64)
+        n = 1 if x[0] in (0, 1, 255) else 10 if x[:2] == b"\4\x39" else min(x[0], 64)
+        return [x[:n]]
+
+    def put(self, f):
+        self.w.write(f.ljust(64, b"\0"))
+
     async def read(self):
-        rest = b""
         while True:
             try:
-                d = await self.r.read(4096)
-            except ConnectionError:
-                d = b""
-            if not d:
+                reps = await self.take()
+            except (OSError, EOFError):
                 print("\nThe link to the DSP closed.")
                 return self.hub.lost()
-            reps, rest = split_replies(rest + d)
             for x in reps:
                 if self.fut and not self.fut.done() and self.answers(self.cmd, x):
                     self.fut.set_result(x)
@@ -565,7 +590,7 @@ class Real:
                 self.late = False
             x = await self.send(f, {0x25: 2.5, 0x3F: 1.5}.get(f[1], 0.5 if f[1] in READS else 1))
             self.late = x is None
-            if x is not None and f[1] in READS and f[1] != 0x14 and self.learned.get(f.hex()) != x.hex():
+            if x is not None and f[1] in READS and f[1] not in (0x08, 0x14, 0x38, 0x39, 0x3D) and self.learned.get(f.hex()) != x.hex():
                 self.learned[f.hex()] = x.hex()
                 try:
                     old = json.load(open(LEARNED))
@@ -579,11 +604,42 @@ class Real:
         if self.w.is_closing():
             return None
         self.fut, self.cmd = asyncio.get_running_loop().create_future(), f
-        self.w.write(f)
+        self.put(f)
         try:
             return await asyncio.wait_for(self.fut, limit)
         except asyncio.TimeoutError:
             return None
+
+
+class Helped(Real):
+    """The same through the helper of the official plugin (--helper), without Apple's compiler. About 28 ms for each answer, and it cuts the one that
+    says where the Dirac filters are."""
+    title, port, name, rest = "Real DSP over USB, through the helper of the official plugin", PORT, "the helper", b""
+
+    def find(self):
+        if self.path != "auto":
+            return
+        for d in ("/Applications/", "/Applications/*/", os.path.expanduser("~/Applications/")):
+            for self.path in glob.glob(d + "C-DSP-8x12-DL.app/" + HELPER):
+                return
+        sys.exit("The C-DSP-8x12-DL plugin is not in Applications. Give the helper with --helper PATH.")
+
+    async def greet(self):
+        self.rest = b""
+
+    async def take(self):
+        d = await self.r.read(4096)
+        if not d:
+            raise EOFError
+        reps, self.rest = split_replies(self.rest + d)
+        return reps
+
+    def put(self, f):
+        self.w.write(f)
+
+
+def the_dsp(o):
+    return Helped(o.helper) if o.helper else Real()
 
 
 # ---------- Dirac mode ----------
@@ -896,8 +952,8 @@ class Hub:
                 if len(f) > 9 and split_frames(f)[0] == [f] and f[1] in (0x13, 0x30) and f[2] == flag:
                     d[f[3:5]] = (send, f)
 
-    # Copies of the presets. Reading one from the DSP takes 146 questions of 28 ms, 4 seconds. So the bridge keeps what it read, puts in it what is
-    # saved after that, and answers the next reading itself. A copy only counts while its stamp is the one in the DSP: whoever else changes a preset
+    # Copies of the presets. Reading one from the DSP takes 146 questions: under a second, or 4 through the helper. So the bridge keeps what it read,
+    # puts in it what is saved after that, and answers the next reading itself. A copy only counts while its stamp is the one in the DSP: whoever else changes a preset
     # (the official plugin) writes a new stamp. What is not understood throws the copies away. The ESP32 can do the same: 8.4 kB per preset.
     # They are kept in copies.json for the next time too, only with the real DSP. A preset leaves the file before anything is saved in it, and comes back
     # with the new stamp: if this program dies half way, the next one reads that preset again.
@@ -1726,12 +1782,12 @@ class Nobody:
 
 async def backup(o):
     """The four presets as the DSP holds them, in one file. Never writes a value: the only thing it sends that is not a question is the change of preset."""
-    dsp = Real(o.helper)
+    dsp = the_dsp(o)
     dsp.find()
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        s.bind(("127.0.0.1", PORT))
+        s.bind(("127.0.0.1", dsp.port))
     except OSError:
         sys.exit("Something is using the DSP already. Stop dsp_lab.py (Ctrl+C), close the official plugin, and run again.")
     finally:
@@ -1812,7 +1868,7 @@ async def main(o):
     if o.reset and os.path.exists(STATE):
         os.remove(STATE)
     projects = Projects(o.dirac)
-    dsp = Real(o.helper) if real else Fake(projects)
+    dsp = the_dsp(o) if real else Fake(projects)
     dsp.no08, dsp.lag = o.no08, o.lag / 1000
     hub = Hub(dsp, o.write, o.cap)
     hub.echo = not o.no_echo
@@ -1870,7 +1926,7 @@ if __name__ == "__main__":
     ap.add_argument("--idle", type=float, default=10, help="seconds without pages until the USB is let go")
     ap.add_argument("--dirac", default="~/Dirac/projects", help="folder of the Dirac Live projects, for the measurements (read only)")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--helper", help="real: path of the MiniDsp helper")
+    ap.add_argument("--helper", nargs="?", const="auto", help="real: go through the MiniDsp helper of the official plugin (slower), and where it is if not in Applications")
     ap.add_argument("--tcp", type=int, default=PORT, help=argparse.SUPPRESS)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--lag", type=float, default=0, help="fake: milliseconds the DSP takes to answer each frame")
@@ -1889,4 +1945,4 @@ if __name__ == "__main__":
         try:
             asyncio.run(main(o))
         except KeyboardInterrupt:
-            print("\nFechado.")
+            print("\nStopped.")
