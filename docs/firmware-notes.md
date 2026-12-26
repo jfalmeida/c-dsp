@@ -18,7 +18,7 @@ Static analysis of `upgrade2.hex` (PIC32), December 2026. What has been checked 
 | 0x01, 0x02 | I2C write and read, a chip on the board | No |
 | 0x03 | Restarts the DSP (answer `02 AA`) | No |
 | 0x04 | Block write to an address | Yes, only to `FFC8`-`FFD7`, `FFE7`, `FF80`, `FF86` |
-| 0x05 | **Block read** of an address. Also the name and date of the Dirac sessions, at `F000` | Yes |
+| 0x05 | **Block read** of an address. Also the name and date of the Dirac session of each preset, at `F000`, `F200`, `F400` and `F600` | Yes |
 | 0x06, 0x07, 0x12 | Parts of Synchronize Config | No |
 | 0x08 | **Reads the stored preset back**. The plugin never does | Yes |
 | 0x0B | Slot operation | No |
@@ -87,8 +87,11 @@ Read only. The Dirac page fills itself, per preset.
 - In the simulated DSP the filter is made up, and the page says so.
 
 ## Dirac Live over the network
-- Dirac Live does not talk USB with the DSP. It looks for devices on the network. The C-DSP has no network, so a program that comes inside the plugin stands in between: it opens the DSP over USB and shows it to Dirac Live. That is why Dirac Live only finds the DSP when started from the plugin.
-- That program only reaches the DSP over USB, and takes it for itself: while it runs, neither the plugin, nor `dsp_lab.py real`, nor the ESP32 can use it.
-- So typing the address of the ESP32 in the plugin does not help Dirac Live.
-- **What works without writing anything:** a USB cable from the DSP to the computer, or a 2-to-1 USB switch between the ESP32 and the computer. The computer has to be in the car anyway, for the microphone.
-- What could work: a second ESP32-S3 plugged into the computer, showing itself as the C-DSP and passing the 64-byte reports over Wi-Fi to the one in the car. Not built.
+Works, tested on a real DSP on 26/12/2026: Dirac Live connects, measures and exports with the USB of the DSP carried over TCP (7 channels exported in about 2 s). Both ends were on the same Mac. Over Wi-Fi, to an ESP32, it is not tried yet.
+- Dirac Live does not talk USB with the DSP. It looks for devices on the network. The C-DSP has no network, so a program that comes inside the plugin, `minidsp_dirac`, stands in between: it opens the DSP over USB and shows it to Dirac Live. That is why Dirac Live only finds the DSP when started from the plugin.
+- That program only knows USB, so typing the address of the ESP32 in the plugin does not help Dirac Live.
+- `dirac/usbnet.c` is loaded into a copy of that program and stands in for the USB port. It sends the 64-byte reports, whole and unchanged, over TCP to whoever has the DSP: `dirac/usbhost.c` on the same Mac, or later the ESP32. `dirac/dirac.sh` builds and runs it all.
+- Dirac Live refuses the device if the manufacturer, product and version are not the ones in the USB descriptor of the DSP (`MiniDSP`, `C-DSP-8x12-DL`, 2).
+- The link: the client connects to port 5334 and sends `CDSP-USB 1` and a line feed. The answer is `OK`, or `NO` and the reason, and a line feed. After that, only reports of 64 bytes, both ways. One client at a time.
+- It takes the DSP for itself: while it runs, neither the plugin, nor the pages, nor the bridge can use it. "Measure with Dirac Live" in the app hands the DSP over and takes it back (`online-access.md`, Dirac mode).
+- The computer has to be in the car anyway, for the microphone. A USB cable from the DSP to the computer still works, with the official plugin alone.

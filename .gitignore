@@ -5,7 +5,7 @@ tune.xml
 logs/
 fake_state.json
 learned.json
-copies.json
+copies.json*
 tests/out/
 __pycache__/
 .DS_Store
@@ -19,7 +19,7 @@ medidas.jsonl
 server/public/index.html
 .wrangler/
 node_modules/
+# presets read from the DSP by dsp_lab.py backup
 backup/
 # local copy of the official program: never here
 dirac/build/
-backup/

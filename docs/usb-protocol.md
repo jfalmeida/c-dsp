@@ -1,6 +1,8 @@
 # USB protocol of the C-DSP 8x12 DL
 
-From static analysis of the official package v1.14 (Mac plugin and firmware 2.11), December 2026. Tested on a real DSP (firmware 2.11) on 26/12/2026: reading the presets, writing gains, delays, routing, filters and bypass with `80` (read back equal, about 28 ms each) and changing preset. Not tested there yet: `A0` and `C0`, volume, mute, Dirac on and off.
+From static analysis of the official package v1.14 (Mac plugin and firmware 2.11), December 2026. Tested on a real DSP (firmware 2.11) on 26/12/2026: reading the presets, writing gains, delays, routing, filters and bypass with `80` (read back equal) and changing preset. Dirac Live measuring and exporting was tested there too (`firmware-notes.md`). Not tested there yet: `A0` and `C0`, volume, mute, Dirac on and off.
+
+**Time per question:** about 28 ms through the helper of the official plugin, about 2 ms over USB without it. The times below are with the helper.
 
 ## USB (descriptor in firmware 2.11)
 - VID `0x2752`, PID `0x0047`. Harmony DSP 8x12: PID `0x0048`.
@@ -77,8 +79,8 @@ The manual says it cannot be done and the plugin does not do it, but the firmwar
 - **Section 1**: a 7-byte header, then the 1976 values in order of address, 4 bytes each (place = 7 + 4 x address).
 - **Section 2**: `05 [size, 2 bytes]` and one 3-byte entry per filter: `[number of biquads | 0x80 if bypassed] [address hi lo]`.
 - **Two memories, chosen in the first address byte of `13` and `30`**: `80` writes to the DSP and to the flash; **`A0` (bit 0x20) only to the DSP, playing and not saved; `C0` (bit 0x40) only to the flash, without touching what plays.** The bypass (`19`) has no such choice: it always writes to both.
-- The app reads both sections on connecting and on each preset change (146 frames, 27 ms each, about 4 s) and works out frequency, Q, gain and type from the coefficients. Names are not in the DSP. An EQ band at 0 dB is stored as "no filter", without a frequency (the app keeps it in the notes).
-- **The bridge keeps a copy of each preset it read** and answers the next `08` itself, so only the first reading of a preset takes 4 to 5 s. When a reading starts it asks the DSP for the preset in use and the 4 stamps (2 questions); the copy counts only if the stamp is the same. Every write that goes to the flash through the bridge goes into the copy too; a write without an answer, a write of the official plugin, or a frame not understood throws the copies away. The ESP32 can do the same: 8.4 kB per preset. With the real DSP the copies are also kept in `copies.json` (the ESP32: in its own flash), so each preset is read only once. A preset leaves that file before anything is saved in it and comes back with the new stamp.
+- The app reads both sections on connecting and on each preset change (146 frames, about 4 s) and works out frequency, Q, gain and type from the coefficients. Names are not in the DSP. An EQ band at 0 dB is stored as "no filter", without a frequency (the app keeps it in the notes).
+- **The bridge keeps a copy of each preset it read** and answers the next `08` itself, so only the first reading of a preset takes that long. When a reading starts it asks the DSP for the preset in use and the 4 stamps (2 questions); the copy counts only if the stamp is the same. Every write that goes to the flash through the bridge goes into the copy too; a write without an answer, a write of the official plugin, or a frame not understood throws the copies away. The ESP32 can do the same: 8.4 kB per preset. With the real DSP the copies are also kept in `copies.json` (the ESP32: in its own flash), so each preset is read only once. A preset leaves that file before anything is saved in it and comes back with the new stamp.
 - Command `08` has a single reading position in the DSP. Two pages reading at the same time trip over each other. The app notices by the flash address in each answer and starts again after a random wait.
 - The app never offers to send the local preset by itself: the DSP is the truth. If it cannot read it, it shows `Go live` and keeps trying.
 
@@ -100,8 +102,8 @@ The firmware gives a good reason: see "An open USB link can hang the DSP" in `fi
 5. **Finish the work before disconnecting:** read the preset in use; if it is the one of the frames still to be saved, send the `u` ones, then the `f` ones, and if there were any `f` write a new stamp. If it is another preset, throw them away. Delete the `lis` note.
    - The `f` ones are also saved **before anyone starts reading the preset** (`08 01`) and when a page arrives. So the flash is always what plays, minus solo and "no EQ".
 6. **Really disconnect:** cut the USB port (`usb_host_lib_set_root_port_power(false)` in ESP-IDF), so that the DSP sees the bus suspended. To stop reading and leave the port alive is the worst case.
-7. **Match each answer to its question.** One question at a time. The DSP also speaks without being asked (knob, remote) and can be late. A read repeats the command and the address; a write only gets `00`, `01`, `FF` or `02 xx`. Time limits: read 0.5 s, write 1 s, preset 2.5 s, Dirac 1.5 s (to be measured on the real DSP). After one is missed, ask `05 FFA1` before going on, to throw away what may still come.
-8. Hand the pages the whole 64-byte reports: the answer to `39` has data beyond the size it announces.
+7. **Match each answer to its question.** One question at a time. The DSP also speaks without being asked (knob, remote) and can be late. A read repeats the command and the address; a write only gets `00`, `01`, `FF` or `02 xx`. Time limits: read 0.5 s, write 1 s, preset 2.5 s, Dirac 1.5 s (chosen for the 28 ms of the helper). After one is missed, ask `05 FFA1` before going on, to throw away what may still come.
+8. Hand the pages the whole 64-byte reports: the answer to `39` has data beyond the size it announces, and the helper of the official plugin cuts it there.
 
 Disconnecting in software does not separate the grounds. If alternator noise shows up, feed the ESP32 from the same point as the DSP or add a USB isolator (Full Speed).
 
