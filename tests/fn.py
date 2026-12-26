@@ -1,5 +1,8 @@
+# Run from the repository root: python3 tests/fn.py  (needs tune.xml or factory.xml beside dsp_lab.py, and Playwright)
+# The controls of the app, on a big screen and on a phone, with a made-up DSP inside the page
 import os;os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)),'out'),exist_ok=True);PAGE='file://'+os.path.join(os.path.dirname(os.path.abspath(__file__)),'test.html')
 import asyncio,struct
+XML=next(f for f in(os.path.join(os.path.dirname(PAGE[7:]),'..',n)for n in('tune.xml','factory.xml'))if os.path.exists(f))
 from playwright.async_api import async_playwright
 got=[]
 def reply(m):
@@ -44,7 +47,7 @@ async def main():
       await g.click('[aria-label="Solo Tw L"]');await g.click('[aria-label="Solo Mid L"]');await g.click('[data-a=nqall]');print('chip',await g.inner_text('#lst'));await g.click('#lst');print(await g.is_hidden('#lst'))
       await nav('signal');await g.click('#w-d1');await g.select_option('#at','mx.1.10');print('route',await T('C().mx[1][10].on'));await g.click('[aria-label="Disconnect Output11"]');print(await T('C().mx[1][10].on'))
       await g.click('#w-i8');await g.select_option('#abs','ins.4');print('bass',await T('C().ins[4].on'));print('round trip',await T("(()=>{const x=toXML(C());return toXML(fromXML(x))===x})()"))
-      await nav('setup');await g.click('[data-a=rst][data-w=n]');await g.click('#dy');await g.set_input_files('#fx',os.path.join(os.path.dirname(PAGE[7:]),'..','tune.xml'));await g.wait_for_timeout(1200);
+      await nav('setup');await g.click('[data-a=rst][data-w=n]');await g.click('#dy');await g.set_input_files('#fx',XML);await g.wait_for_timeout(1200);
       if await T("$('#dlg').open"):await g.click('#dy')
       print('opened',await T('[C().name,C().outs[0].hp.f]'))
       if nm=='tesla':
