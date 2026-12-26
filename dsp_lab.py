@@ -293,15 +293,15 @@ class Fake:
         P = [x for x in projects.files() if x[1]] if projects else []
         self.project = P[0][0] if P else None
         name, when = (os.path.splitext(os.path.basename(P[0][0]))[0], int(P[0][2])) if P else ("Exemplo", 1766577600)
-        m[0xF000:0xF400] = bytes(1024)
+        m[0xF000:0xF800] = bytes(2048)
         for at, x in ((0xF000, b"\x10\x01\0" + name.encode()[:33] + b"\0Filter made up by the simulated DSP\0" + when.to_bytes(8, "big")),
-                      (0xF100, b"\x01Example 2\0Filter made up by the simulated DSP\0" + (1766577600).to_bytes(8, "big"))):
+                      (0xF200, b"\x01Example 2\0Filter made up by the simulated DSP\0" + (1766577600).to_bytes(8, "big"))):
             m[at:at + len(x)] = x
 
     def dirac(self, slot):
         """Made-up Dirac filters for the presets with a session, as words by address: 833 per channel after the 1976 of the preset.
         The place of the FIR and of the biquads inside the block is invented; command 39 tells it, as in the real one."""
-        if not self.mem[0xF000 + 0x100 * slot]:
+        if not self.mem[0xF000 + 0x200 * slot]:
             return {}
         if slot not in self.dcache:
             w, fl = {}, lambda x: struct.pack("<f", x)
@@ -1627,7 +1627,7 @@ async def backup(o):
                         break
                 else:
                     raise OSError("Preset %d read differently each time." % (p + 1))
-                name = b"".join([(await ask(5, 0xF0 | p, k, 59))[4:63] for k in (0, 59)])
+                name = b"".join([(await ask(5, 0xF0 | p << 1, k, 59))[4:63] for k in (0, 59)])
                 out["presets"][p + 1] = {"values": a[0].hex(), "filters": a[1].hex(), "dirac": name.hex()}
                 print("Preset %d   read twice, the same both times" % (p + 1))
         finally:

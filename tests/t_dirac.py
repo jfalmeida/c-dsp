@@ -67,7 +67,7 @@ async def main():
             def poke(a, b):
                 s = socket.create_connection(('127.0.0.1', 5397)); s.settimeout(2); s.send(seal([4 + len(b), 4, a >> 8, a & 255, *b])); s.recv(99); s.close()
             old = [await t(A, 'S.dfl[%d].k' % k) for k in (0, 1)]
-            poke(0xF000, b'\x10\x01\0Car\0Another target\0' + (1760000000).to_bytes(8, 'big')); poke(0xF100, b'\x01Example 3\0Another target\0' + (1760000000).to_bytes(8, 'big'))
+            poke(0xF000, b'\x10\x01\0Car\0Another target\0' + (1760000000).to_bytes(8, 'big')); poke(0xF200, b'\x01Example 3\0Another target\0' + (1760000000).to_bytes(8, 'big'))
             await A.reload(); await lines(A, 14); await asyncio.sleep(1.5); s = await text(A); ok('filter redone: read again by itself', await t(A, 'S.dfl[1].k') != old[1] and 'Example 3, 9 Oct 2025' in s)
             ok('  the measurement stays, and the page says it is older', 'The filter in the DSP is newer than this measurement' in s and 'Expected result' in s and 'Projeto é' in s)
             await preset(A, '0'); await asyncio.sleep(2.5); s = await text(A); ok('  with the project on this computer, nothing to say', 'Car, 9 Oct 2025. Another target' in s and 'newer than' not in s and await t(A, 'S.dfl[0].k') != old[0]); await preset(A, '1'); await lines(A, 14); await lines(B, 14)

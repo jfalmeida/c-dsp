@@ -2822,7 +2822,7 @@ const sKey = p => (dses[p] ? dses[p].n + '|' + dses[p].t + '|' + dses[p].d : '')
     dfE = '';
     dfT = '';
     dfZ = 0;
-    dsQ = [0, 59].map(o => 0xf000 | (S.p << 8) | o);
+    dsQ = [0, 59].map(o => 0xf000 | (S.p << 9) | o);
   };
 const C = () => S.cfg[S.p],
   col = r => `var(--${r})`,
@@ -3061,9 +3061,9 @@ function rx(u) {
     S.hw.id = u[4];
     r = 1;
   }
-  if (u[1] === 5 && a >= 0xf000 && a < 0xf400 && u[0] >= 63) {
-    const p = (a >> 8) & 3,
-      o = a & 255,
+  if (u[1] === 5 && a >= 0xf000 && a < 0xf800 && u[0] >= 63) {
+    const p = (a >> 9) & 3,
+      o = a & 511,
       B = (dsB[p] ??= new Uint8Array(118));
     if (o === 0 || o === 59) {
       B.set(u.subarray(4, 63), o);
