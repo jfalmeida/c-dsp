@@ -56,8 +56,9 @@ async def main():
             V = await t(A, 'S.dfl[1]'); fq = [20 * 1000 ** (i / 120) for i in range(121)]; worst = 0
             for c in range(8):
                 for k, x in enumerate(fq):
-                    z = cmath.exp(-2j * math.pi * x / 48000); hh = 1 + .2 * z ** 24
+                    z = cmath.exp(-2j * math.pi * x / 48000); hh = 1
                     for w in (peak(60 * 2 ** c, -6, 2), peak(180 * 2 ** min(c, 6), 3, 2)): hh *= (w[0] + w[1] * z + w[2] * z * z) / (1 - w[3] * z - w[4] * z * z)
+                    hh += .2 * z ** 24
                     worst = max(worst, abs(20 * math.log10(abs(hh)) - V['v'][c][k]))
             ok('filter as worked out here, worst %.4f dB' % worst, worst < .02 and V['g'][1] == -.5 and V['d'][1] == 12)
             for bad in (g, h):

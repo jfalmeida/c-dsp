@@ -242,14 +242,29 @@ def gain_db(q, f):
     return 20 * math.log10(abs((q[0] + q[1] * z + q[2] * z * z) / (1 - q[3] * z - q[4] * z * z)) + 1e-12)
 
 
+def parallel(Q):
+    """Peaking filters one after the other, as a constant and one biquad each whose outputs are added: how Dirac keeps its filters."""
+    P = [complex(q[3] / 2, math.sqrt(-q[4] - q[3] ** 2 / 4)) for q in Q]
+    out = []
+    for i, p in enumerate(P):
+        z, r = 1 / p, 1 / (1 - p.conjugate() / p)
+        for j, q in enumerate(Q):
+            r *= q[0] + q[1] * z + q[2] * z * z
+            if j != i:
+                r /= 1 - q[3] * z - q[4] * z * z
+        out.append([2 * r.real, -2 * (r * p.conjugate()).real, 0.0, Q[i][3], Q[i][4]])
+    return math.prod(q[2] / -q[4] for q in Q), out
+
+
 def flatten(V):
     """Twelve peaking filters that bring a measured curve nearer to a gentle slope, where the speaker plays. A stand-in: this is not how Dirac works."""
     F = [20 * 1000 ** (k / 60) for k in range(61)]
     band = [k for k in range(61) if V[k] > max(V) - 15]
     mid = sorted(V[k] for k in band)[len(band) // 2]
-    err, out = {k: V[k] - mid - 2.5 + 5 * k / 60 for k in band}, []
-    for _ in range(12):
-        k = max(band, key=lambda k: abs(err[k]) if err[k] > 0 else abs(err[k]) * 0.6)
+    err, out, left = {k: V[k] - mid - 2.5 + 5 * k / 60 for k in band}, [], set(band)
+    for _ in range(min(12, len(band))):
+        k = max(sorted(left), key=lambda k: abs(err[k]) if err[k] > 0 else abs(err[k]) * 0.6)
+        left.discard(k)  # each only once: parallel() cannot take two equal ones
         q = peak(F[k], max(-9, min(4, -err[k])), 3)
         out.append(q)
         for j in band:
@@ -315,14 +330,14 @@ class Fake:
             for c in range(8):
                 b = 1976 + 833 * c
                 w.update({b + 3: fl(-c / 2), b + 6: struct.pack("<i", 12 * c)})
-                fir = [1.0] + [0.0] * 639
-                fir[24] = 0.1 * (slot + 1)
-                w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
                 # a cut of 6 dB and a boost of 3 dB, Q 2, an octave higher for each channel; the other 28 biquads are not in use
                 iir = [peak(60 * 2 ** c, -6, 2), peak(180 * 2 ** min(c, 6), 3, 2)]
                 if c < len(A):  # one that suits the measurement of the project
-                    iir, fir[24] = flatten(A[c]), 0.0
-                    w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
+                    iir = flatten(A[c])
+                one, iir = parallel(iir)
+                fir = [one] + [0.0] * 639
+                fir[24] = 0.0 if c < len(A) else 0.1 * (slot + 1)
+                w.update({b + 193 + k: fl(x) for k, x in enumerate(reversed(fir))})
                 iir += [[0.0] * 5] * (30 - len(iir))
                 w.update({b + 12 + 5 * i + k: fl(x) for i, q in enumerate(iir) for k, x in enumerate(q)})
             self.dcache[slot] = w
