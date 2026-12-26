@@ -189,6 +189,9 @@ static void told(cJSON *m) {
         if (i < PAGES || f < 0) continue;
         P[f].id = e->valueint;
         P[f].p = hub_come(true, e->valueint);
+        char d[300], t[310];
+        p_device(d, sizeof d);
+        if (*d) ws(2, t, snprintf(t, sizeof t, "\xfb{%s}", d), e->valueint); /* also there, so the local address can be found */
     }
     tell(NULL, NULL);
 }

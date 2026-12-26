@@ -5,3 +5,6 @@ CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
 # The octal PSRAM of the emulator falls over when the bootloader writes in the flash; the quad one does not. The ECC is only for the octal one.
 CONFIG_SPIRAM_MODE_QUAD=y
 CONFIG_SPIRAM_SPEED_80M=y
+# With few buffers the network card of the emulator loses what comes in a hurry
+CONFIG_ETH_OPENETH_DMA_RX_BUFFER_NUM=32
+CONFIG_ETH_OPENETH_DMA_TX_BUFFER_NUM=8

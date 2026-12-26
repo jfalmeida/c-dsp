@@ -63,7 +63,7 @@ The same on the local network and through the server. The first byte says what i
 
 ## Security
 - The bridge only lets through the commands the app uses: `05 08 14 31 38 39 3D`, `13 17 19 25 30 34 35 3F 42`, and `04` only to `FFE7`, `FF80`, `FF86` (6 bytes) and the four stamps (8 bytes). Never `11` or `24`.
-- The volume is limited in the bridge too, not only in the app: it takes `cap` from the `set` note, or -10 dB while there is none. The ESP32 has to do the same.
+- The volume is limited in the bridge too, not only in the app: it takes `cap` from the `set` note, or -10 dB while there is none. The ESP32 does the same.
 - Session: a signed cookie, one year, for this site only. "Sign out of this browser" in Setup deletes it; a new password ends them all. Another site cannot use it (the server checks the origin).
 - `tunnel.json` (beside `dsp_lab.py`) holds the key and is not in the repository.
 
@@ -73,4 +73,4 @@ The same on the local network and through the server. The first byte says what i
 ## To do
 1. Measure in the car (`/test`). Goal: half of the answers under 200 ms and 95% under 600 ms. The numbers go to `measurements.jsonl`.
 2. Test while driving, with breaks in the network.
-3. Firmware of the ESP32, with this protocol and the rules in `usb-protocol.md`. The first set-up of its Wi-Fi has to work with the DSP off.
+3. The firmware of the ESP32 (`esp32/`) on a real board.

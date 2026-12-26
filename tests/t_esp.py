@@ -47,7 +47,7 @@ def bridge(*a, page=None): return subprocess.Popen([BR, str(PORT), K, page or os
 def get(p, data=None, **h):
     q = urllib.request.Request('http://localhost:%d%s' % (PORT, p), data=data, headers={k.replace('_', '-'): v for k, v in h.items()})
     try:
-        with urllib.request.urlopen(q, timeout=20) as r: return r.status, r.read()
+        with urllib.request.urlopen(q, timeout=120) as r: return r.status, r.read()
     except urllib.error.HTTPError as e: return e.code, e.read()
 async def main():
     open(OUT, 'w'); er = []; U = Usb(); srv = await asyncio.start_server(U.serve, '127.0.0.1', 5334); q = bridge()

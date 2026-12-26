@@ -1621,6 +1621,16 @@ dialog p {
 .tunf .f {
   margin: 0;
 }
+.tunf input[type='file'] {
+  padding: 11px 12px;
+  background: var(--field);
+  border-radius: 8px;
+  font-size: 0.9em;
+}
+a.b {
+  color: inherit;
+  text-decoration: none;
+}
 .tunf input {
   width: 100%;
 }

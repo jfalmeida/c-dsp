@@ -1,0 +1,63 @@
+# The ESP32 in the car
+
+An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without Dirac mode and without the official plugin.
+
+**State, December 2026: not tried on a real board yet.** The code was tested on a computer (the same app, the simulated DSP) and in the emulator of the ESP32-S3. The USB, the Wi-Fi and the true times are still to be seen on the board.
+
+## Cables
+
+- The USB port marked **USB** (GPIO 19 and 20) goes to the DSP. The other one, **COM** or **UART**, goes to a computer for the first install.
+- Whether the port gives 5 V to the DSP depends on the board. Measure it.
+
+## Build
+
+With ESP-IDF 5.5:
+
+```
+cd src && python3 make.py && cd ../esp32     # the app goes inside the firmware
+idf.py build                                 # build/dsp-control.bin
+idf.py -p PORT flash                         # only the first time, by cable
+```
+
+One file with everything, to install without ESP-IDF (`esptool write-flash 0x0 dsp-control-first.bin`; it erases the settings):
+
+```
+python -m esptool --chip esp32s3 merge-bin -o dsp-control-first.bin 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x89000 build/ota_data_initial.bin 0x90000 build/dsp-control.bin
+```
+
+## First use
+
+1. Give it power. It opens a network called **DSP control**, without a password.
+2. Join it with a phone. The page opens by itself; if not, open `http://192.168.4.1`.
+3. Choose the network of the car (the hotspot of the phone) and type its password. The online access can be set there too.
+4. The device leaves its own network and joins that one. If it cannot in a minute, **DSP control** comes back, to try again.
+
+The ESP32-S3 only has **2.4 GHz** Wi-Fi. A hotspot on 5 GHz does not show in the list: on Android, change its band, or turn on the option for compatibility.
+
+The local address is in the app: Setup, This device. It also shows there when the app is opened through the server.
+
+## Start again without a cable
+
+With the device on, hold **BOOT** for 10 seconds. It forgets the network and the online access, and opens **DSP control** again. The notes, the copies of the presets and the DSP stay as they are. (BOOT held while the power comes on is something else: the chip waits for a cable. Take the power off and on.)
+
+## Updates
+
+Setup, This device, Update, on the local network: choose `dsp-control.bin`. It asks for the password of the online access, if there is one. Without one, anybody on that network can do it.
+
+The version before stays in the flash. The new one is taken as good after one minute on the network. If the power goes before that, or it does not get to the network in five minutes, the one before comes back. Another update has to wait for that minute.
+
+## The log
+
+`/log` on the local address: the last errors, which stay without power, and the last messages with the DSP since it started, which do not. The messages with the DSP are never written to the flash. No password or key goes there.
+
+## Files
+
+| File | What |
+|---|---|
+| `main/hub.c` | Owns the DSP: pages, copies, saving, volume, notes, what to do after a power cut |
+| `main/net.c`, `main/setup.c` | The pages: HTTP, WebSocket, the first set-up |
+| `main/tunnel.c` | Online access |
+| `main/trace.c` | The log |
+| `main/usb.c`, `main/wifi.c`, `main/plat.c` | What is only of the ESP32: USB, Wi-Fi, settings, updates, the button |
+| `host/host.c` | The same bridge as a program for a computer (`tests/t_esp.py`) |
+| `host/emu.c` | Instead of `usb.c` and `wifi.c`, for the emulator (`tests/t_emu.py`) |

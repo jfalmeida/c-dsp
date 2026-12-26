@@ -135,6 +135,12 @@ const A = {
     render();
     $('#tu')?.focus();
   },
+  fwo(d) {
+    fwW = fwW === d.v ? '' : d.v;
+    fwM = '';
+    render();
+    $('#ff input')?.focus();
+  },
   go(d) {
     S[d.k] = d.k === 'dst' ? +d.v : d.v;
     toast('');

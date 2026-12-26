@@ -1098,7 +1098,7 @@ for (const x of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(
 const later = () => (ptr ? (needR = true) : render());
 function softR() {
   const e = document.activeElement;
-  if (dr || ptr || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
+  if (dr || ptr || $('#ff') || (e && $('#view').contains(e) && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(checkbox|radio|file|range)$/.test(e.type)))
     needR = true;
   else {
     needR = false;

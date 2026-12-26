@@ -64,5 +64,5 @@ const char *p_why(void);                           /* why it started: power, a f
 void p_device(char *json, int max);                /* what Setup shows about the device, as members of an object, or "" */
 const char *p_wifi(const char *ssid, const char *pass); /* chooses the network: NULL, or why not. It restarts a moment later */
 int p_scan(char *json, int max);                   /* the networks around, as a list */
-bool p_update(const void *b, int n, bool first);   /* one more piece of a new firmware */
+const char *p_update(const void *b, int n, bool first);   /* one more piece of a new firmware */
 const char *p_update_end(void);                    /* NULL and it restarts, or what is wrong with it */

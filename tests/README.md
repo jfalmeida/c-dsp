@@ -20,7 +20,9 @@ python3 tests/t_hold.py                # always from the repository root
 |---|---|
 | `factory.xml`, beside `dsp_lab.py`: the untouched configuration, saved by the official plugin | All the `t_` ones but `t_back.py` and `t_drop.py` |
 | `tune.xml`, in the same place: any tuning saved by the official plugin | Nobody has to have it. `fn.py` and `dec.js` check more with it; without it `fn.py` opens `factory.xml` |
-| `wrangler` (`npm i wrangler`), with its path in `WRANGLER` | `t_online.py` |
+| `wrangler` (`npm i wrangler`), with its path in `WRANGLER` | `t_online.py`, `t_esp_online.py` |
+| ESP-IDF 5.5, with its path in `IDF_PATH` | `t_esp.py`, `t_esp_online.py` (only its cJSON; build with `make` in `esp32/host`), `t_emu.py` (build it as `esp32/host/emu.c` says) |
+| The QEMU of Espressif, with its path in `QEMU` | `t_emu.py` |
 
 ## What each one checks
 
@@ -34,6 +36,9 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_copy.py` | The copies of the presets that the bridge keeps |
 | `t_dirac.py` | The Dirac page: sessions, filters, measurements from a project |
 | `t_drop.py` | Lists that stay open while the DSP is polled |
+| `t_emu.py` | The real firmware of the ESP32 in the emulator: start, power cuts, updates and the return to the version before. About eight minutes |
+| `t_esp.py` | The bridge of the ESP32, built for this computer, against the app: 400 random messages compared with `dsp_lab.py`, power cuts, a DSP that goes away, rubbish |
+| `t_esp_online.py` | The same bridge with the online access, server included |
 | `t_fast.py` | How fast a second page follows a change (read) |
 | `t_hold.py` | Saving with a delay (read) |
 | `t_inf.py` | What a speaker shows of the input filters that feed it (read) |

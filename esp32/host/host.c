@@ -130,7 +130,7 @@ const char *p_wifi(const char *s, const char *p) { p_log("network %s, %d letters
 int p_scan(char *j, int max) { return snprintf(j, max, "[\"Phone\", \"Home\"]"); }
 static int got;
 static bool wrong;
-bool p_update(const void *b, int n, bool first) { if (first) got = 0, wrong = *(u8 *)b != 0xE9; got += n; return !wrong; }
+const char *p_update(const void *b, int n, bool first) { if (first) got = 0, wrong = *(u8 *)b != 0xE9; got += n; return wrong ? "This is not a firmware file for this device." : NULL; }
 const char *p_update_end(void) { p_log("update of %d bytes", got); return NULL; }
 
 int main(int n, char **a) {

@@ -107,17 +107,20 @@ const char *p_why(void) {
 /* ---- new versions. The one before stays in the flash, and comes back if the new one does not get to the network */
 static esp_ota_handle_t ota;
 static const esp_partition_t *part;
-bool p_update(const void *b, int n, bool first) {
+const char *p_update(const void *b, int n, bool first) { /* NULL: it goes on */
     if (first) {
         if (ota) esp_ota_abort(ota);
         ota = 0;
         part = esp_ota_get_next_update_partition(NULL);
-        if (*(const u8 *)b != ESP_IMAGE_HEADER_MAGIC || !part || esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK) { ota = 0; return false; }
+        if (*(const u8 *)b != ESP_IMAGE_HEADER_MAGIC || !part) return "This is not a firmware file for this device.";
+        esp_err_t e = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &ota);
+        if (e != ESP_OK) ota = 0;
+        if (e == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) return "The version that came in just now is still being checked. Try again in a minute.";
     }
-    if (ota && esp_ota_write(ota, b, n) == ESP_OK) return true;
+    if (ota && esp_ota_write(ota, b, n) == ESP_OK) return NULL;
     if (ota) esp_ota_abort(ota);
     ota = 0;
-    return false;
+    return "It could not be written. Nothing was changed.";
 }
 const char *p_update_end(void) {
     esp_app_desc_t d;
@@ -151,7 +154,7 @@ static void care(void) { /* the button, the restart, a version that has to prove
         if (now >= second) second = now + 1000, wifi_watch();
         if (trial) {
             if (!wifi_linked() && !net_setup) good = 0; else if (!good) good = now;
-            if (good && now - good > PROVE) trial = false, esp_ota_mark_app_valid_cancel_rollback();
+            if (good && now - good > PROVE) trial = false, esp_ota_mark_app_valid_cancel_rollback(), p_log("this version stays");
             else if (!good && now > GIVE_UP) { hub_stop(); esp_ota_mark_app_invalid_rollback_and_reboot(); }
         }
         if (restart && now >= restart) { hub_stop(); esp_restart(); }

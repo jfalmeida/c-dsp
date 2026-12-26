@@ -244,7 +244,7 @@ static bool take(Conn *c) { /* something came. false: let it go */
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return true;
     if (n <= 0) return false;
     c->n += n;
-    if (!c->shut) c->seen = p_ms();
+    c->seen = p_ms(); /* also after a refusal: a browser reads the answer only when all its file is sent */
     if (c->end) { c->n = 0; return true; }
     if (c->st == HTTP) {
         c->in[c->n] = 0;
@@ -260,7 +260,8 @@ static bool take(Conn *c) { /* something came. false: let it go */
     }
     if (c->st == UPDATE) {
         int k = c->n < c->left ? c->n : c->left;
-        if (k && !p_update(c->in, k, c->first)) { c->left = 0; text(c, "400 Bad Request", "This is not a firmware file for this device."); return true; }
+        const char *bad = k ? p_update(c->in, k, c->first) : NULL;
+        if (bad) { c->left = 0; text(c, "400 Bad Request", bad); return true; }
         if (k) c->first = false;
         c->n = 0;
         if (!(c->left -= k)) update_done(c);
@@ -311,7 +312,7 @@ static void *run(void *x) {
             if (FD_ISSET(c->fd, &r) && !take(c)) { drop(c); continue; }
             if (FD_ISSET(c->fd, &w) && !give(c)) { drop(c); continue; }
             /* A phone that walks away never says goodbye: ask every 5 seconds, and drop who does not answer for 15 */
-            if (now - c->seen > (c->shut ? 2000 : c->st == UPDATE ? 30000 : 15000)) { drop(c); continue; }
+            if (now - c->seen > (c->shut ? 10000 : c->st == UPDATE ? 30000 : 15000)) { drop(c); continue; }
             if (c->st == WS && now > c->ping) {
                 pthread_mutex_lock(&mu);
                 ws(c, 9, "", 0);

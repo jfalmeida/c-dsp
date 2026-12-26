@@ -1,7 +1,10 @@
 // Setup, Online access. The settings live in the bridge, which tells every local page how it is going (FB + JSON). The password goes there once and never comes back
 let tn = null,
   tnE = '',
-  tnO = false;
+  tnO = false,
+  fw = null, // the ESP32: version, network, local address. dsp_lab.py has none
+  fwW = '', // the form that is open: wifi or file
+  fwM = '';
 function tunned(u) {
   let m;
   try {
@@ -34,7 +37,8 @@ function tunned(u) {
     if (m.said === 'cut' || m.said === 'fail') dmE = t;
     return S.tab === 'dirac' ? softR() : 0;
   }
-  if (!('on' in m)) return;
+  if (m.fw) fw = m;
+  if (!('on' in m)) return m.fw && S.tab === 'setup' ? softR() : 0;
   tn = m;
   tnE = m.err || '';
   if (tnE)
@@ -75,11 +79,74 @@ function tunV(sec) {
     b,
   );
 }
+// Setup, This device. Only with the ESP32: its network, its firmware and what it remembers of its faults
+function fwV(sec) {
+  if (!fw) return '';
+  const sig = fw.rssi ? (fw.rssi > -60 ? ', strong signal' : fw.rssi > -72 ? ', fair signal' : ', weak signal') : '',
+    pw = tn?.set
+      ? '<div class="f"><label for="fp">Password of the online access</label><input id="fp" type="password" maxlength="80" autocapitalize="off" autocomplete="off"></div>'
+      : '',
+    forms = {
+      wifi: `<form id="ff" data-v="wifi" class="tunf"><div class="f"><label for="fn">Network</label><input id="fn" maxlength="32" required value="${esc(fw.ssid)}" autocapitalize="off" autocomplete="off" spellcheck="false"></div><div class="f"><label for="fk">Password of the network</label><input id="fk" type="password" maxlength="63" autocapitalize="off" autocomplete="off"></div>${pw}<button class="b pri" type="submit">Change</button></form><p class="note">Only 2.4 GHz networks. If the device cannot join it in a minute, it opens its own network, "DSP control", to choose again.</p>`,
+      file: `<form id="ff" data-v="file" class="tunf"><div class="f"><label for="fu">File dsp-control.bin</label><input id="fu" type="file" accept=".bin" required></div>${pw}<button class="b pri" type="submit">Update</button></form><p class="note">Keep it on for two minutes after the update. If the new version does not get to the network, or the power goes before that, the one before comes back.</p>`,
+    };
+  return sec(
+    'This device',
+    'The box in the car that joins the app to the DSP.',
+    `<p class="note">Version ${esc(fw.fw)}. Network <strong>${esc(fw.ssid)}</strong>${sig}.${fw.ip ? ` On that network, the app is at <strong>http://${esc(fw.ip)}</strong>` : ''}</p>${ON ? '<p class="note">The network and the firmware are changed there.</p>' : `<div class="row"><button class="b" data-a="fwo" data-v="wifi" aria-expanded="${fwW === 'wifi'}">Change network</button><button class="b" data-a="fwo" data-v="file" aria-expanded="${fwW === 'file'}">Update</button><a class="b" href="log" target="_blank" data-tip="The last messages with the DSP and the last faults, to find out what went wrong.">Open the log</a></div>${forms[fwW] || ''}<p class="note" role="status" id="fm">${esc(fwM)}</p>`}`,
+  );
+}
+async function fwSend(f) {
+  const pw = ($('#fp')?.value || '').trim().normalize('NFC'),
+    file = $('#fu')?.files[0],
+    btn = f.querySelector('button'),
+    label = btn.textContent,
+    say = t => {
+      fwM = t;
+      if (S.tab === 'setup') render();
+    };
+  btn.disabled = true;
+  btn.textContent = 'Sending';
+  let t;
+  try {
+    const up = body => fetch('update', { method: 'POST', body, headers: { 'X-Pass': encodeURIComponent(pw) } }),
+      no = file && (await up('?').catch(() => up('?'))); // the password first: a refusal in the middle of a file can get lost
+    const r = file
+      ? no.status === 403
+        ? no
+        : await up(file)
+      : await fetch('wifi', { method: 'POST', body: JSON.stringify({ ssid: $('#fn').value.trim(), pass: $('#fk').value, pw }) });
+    t = await r.text();
+  } catch {
+    t = 'It did not get there. Try again.';
+  }
+  if (t !== 'ok') {
+    // What was typed stays
+    btn.disabled = false;
+    btn.textContent = label;
+    fwM = t;
+    if ($('#fm')) $('#fm').textContent = t;
+    return;
+  }
+  fwW = '';
+  if (!file) return say('Saved. The device now changes network. Open the app there, with the same address or a new one.');
+  say('Updated. The device is starting again.');
+  // The page comes from the firmware, so it is new too
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, i ? 3000 : 10000));
+    if (await fetch('.', { cache: 'no-store', signal: AbortSignal.timeout(2500) }).then(r => r.ok, () => false)) return location.reload();
+  }
+  say('The device did not come back yet. If it does not in five minutes, it returns to the version before.');
+}
 document.addEventListener('submit', e => {
+  if (e.target.id === 'ff') {
+    e.preventDefault();
+    return fwSend(e.target);
+  }
   if (e.target.id !== 'tf') return;
   e.preventDefault();
   const u = $('#tu').value.trim(),
-    pw = $('#tp').value.trim();
+    pw = $('#tp').value.trim().normalize('NFC');
   document.activeElement?.blur();
   tunTx({ on: true, url: u, pw });
 });
