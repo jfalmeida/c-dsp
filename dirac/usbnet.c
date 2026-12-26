@@ -163,8 +163,8 @@ static CFTypeRef n_GetProperty(IOHIDDeviceRef d, CFStringRef k) {
     (void)d;
     static const struct { const char *k, *s; int v; } P[] = {
         {"VendorID", 0, 0x2752}, {"ProductID", 0, 0x0047}, {"MaxInputReportSize", 0, SIZE}, {"MaxOutputReportSize", 0, SIZE},
-        {"VersionNumber", 0, 0x100}, {"PrimaryUsagePage", 0, 0xff00}, {"PrimaryUsage", 0, 1}, {"LocationID", 0, 0x5334},
-        {"Transport", "USB", 0}, {"Manufacturer", "miniDSP", 0}, {"Product", "C-DSP 8x12 DL", 0}};
+        {"VersionNumber", 0, 0x2}, {"PrimaryUsagePage", 0, 0xff00}, {"PrimaryUsage", 0, 1}, {"LocationID", 0, 0x5334},
+        {"Transport", "USB", 0}, {"Manufacturer", "MiniDSP", 0}, {"Product", "C-DSP-8x12-DL", 0}};
     enum { N = sizeof P / sizeof *P };
     static CFTypeRef kept[N];
     CFTypeRef r = NULL;
