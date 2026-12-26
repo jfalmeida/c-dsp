@@ -97,7 +97,11 @@ setInterval(() => {
     e.style.transform = g ? `scale(${k})` : `scaleX(${k})`;
   });
 }, 120);
-const hwv = () => S.hw.sub | (S.hw.knob ? 0x8000 : 0);
+// Which outputs the subwoofer level moves, and what the knob does: one word in the DSP
+const wrHw = () => {
+  const v = S.hw.sub | (S.hw.knob ? 0x8000 : 0);
+  wr(0xffe7, v & 255, v >> 8);
+};
 function grp(ids, f, v) {
   const m = ids.split(',').map(i => C().outs[i]),
     [lo, hi] = lim[f],
@@ -154,7 +158,6 @@ const A = {
     const i = +d.i,
       top = S.ch < 0 || S.tab !== 'tune';
     S.ch = i;
-    S.nb = -1;
     nbs.clear();
     const o = C().outs[i];
     if (!used(o, S.band))
@@ -267,7 +270,7 @@ const A = {
     const o = C().outs[S.ch],
       j = o.peq.findIndex((p, j) => !used(o, j) && !nbs.has(j));
     if (j < 0) return;
-    S.band = S.nb = j;
+    S.band = j;
     nbs.add(j);
     change('addb', c => {
       for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, Q0.PK);
@@ -345,11 +348,6 @@ const A = {
     head();
     render();
   },
-  unsolo() {
-    so.clear();
-    sync();
-    render();
-  },
   nq() {
     nq.has(S.ch) ? nq.delete(S.ch) : nq.add(S.ch);
     sync();
@@ -375,14 +373,12 @@ const A = {
     render();
   },
   bzero() {
-    S.nb = -1;
     nbs.clear();
     change('z', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq[S.band] = pk();
     });
   },
   flat() {
-    S.nb = -1;
     nbs.clear();
     change('flat', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq = newOut('').peq;
@@ -458,15 +454,13 @@ const A = {
   },
   subch(d) {
     S.hw.sub ^= 1 << +d.i;
-    const v = hwv();
-    wr(0xffe7, v & 255, v >> 8);
+    wrHw();
     save();
     render();
   },
   knob(d) {
     S.hw.knob = !!d.v;
-    const v = hwv();
-    wr(0xffe7, v & 255, v >> 8);
+    wrHw();
     save();
     render();
   },
@@ -779,7 +773,6 @@ document.addEventListener('pointermove', e => {
   last = { p: last.p === k ? p + '.f' : last.p, t: last.p === k ? Date.now() : 0 };
   set(p + '.f', +f.toPrecision(3));
   last = { p: p + '.g', t: last.p === p + '.f' ? Date.now() : last.t };
-  S.nb = S.band;
   nbs.add(S.band);
   set(p + '.g', Math.round((dr.g - (dy / m.h) * (m.hi - m.lo)) * 2) / 2);
   last = { p: k, t: Date.now() };
@@ -892,8 +885,7 @@ function boot(h) {
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
-  S.nb = -1;
-    nbs.clear();
+  nbs.clear();
   S.dist = false;
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';

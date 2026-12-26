@@ -1,9 +1,5 @@
 // Controls
-const num = (p, l, st, un = '', d = 1, sc = 1) => {
-  const v = get(C(), p) * sc,
-    id = pid(p);
-  return `<div class="f"><label for="${id}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
-};
+const num = (p, l, st, un = '', d = 1, sc = 1) => `<div class="f"><label for="${pid(p)}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
 const stp = (p, l, st, un = '', d = 1, sc = 1) =>
   `<div class="num"><button data-a="step" data-k="${p}" data-d="${-st}" data-c="${sc}" aria-label="Decrease ${l}">−</button><span><input id="${pid(p)}" type="number" inputmode="decimal" step="any" data-p="${p}" data-c="${sc}" value="${+(get(C(), p) * sc).toFixed(d)}" aria-label="${l}">${un ? `<small>${un}</small>` : ''}</span><button data-a="step" data-k="${p}" data-d="${st}" data-c="${sc}" aria-label="Increase ${l}">+</button></div>`;
 const swt = (on, l, a) => `<button class="sw" role="switch" aria-checked="${!!on}" ${a}><i></i>${l}</button>`;
@@ -30,6 +26,10 @@ const lk = (p, l, A) => {
   A.forEach((x, j) => j !== i && (o[j] = x.name));
   return sel(p, l, o);
 };
+const roles = o =>
+  Object.entries(ROLES)
+    .map(([k, t]) => `<option value="${k}"${o.role === k ? ' selected' : ''}>${t}</option>`)
+    .join('');
 const others = (id, l, k) =>
   `<div class="f"><label for="${id}">${l}</label><select id="${id}" data-copy="${k}"><option value="">Choose a speaker</option>${C()
     .outs.map((y, j) => (j === S.ch ? '' : `<option value="${j}">${esc(y.name)}</option>`))
@@ -40,9 +40,7 @@ const xf = (p, t, extra = '') => {
   const x = get(C(), p);
   return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', p.startsWith('ins') ? XI : XT)}</div>${extra}</div>`;
 };
-const fst = f => (f.by ? 'Off' : f.raw ? 'Custom' : hs(f.f)),
-  inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn),
-  dly = n => (S.unit === 'cm' ? nf((n / 48) * 34.3, 1) + ' cm' : nf(n / 48, 2) + ' ms');
+const inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn);
 const NAV = [
   ['listen', 'Listen', '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M4 14v4h3v-5H4M20 14v4h-3v-5h3"/>'],
   ['tune', 'Tune', '<path d="M3 17c4 0 4-10 8-10s4 6 10 6"/><circle cx="11" cy="7" r="2.6"/>'],
@@ -215,13 +213,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
       L = S.sect === 'eq' ? 'lq' : S.sect === 'xo' ? 'lx' : '',
       l = L ? o[L] : -1,
       t = l >= 0 ? l : m;
-    return `<button class="back" data-a="all12">All speakers</button><div class="row sp hdr" style="--c:${col(o.role)}"><div class="row"><input class="ttl" id="${pid(p + '.name')}" maxlength="8" data-p="${p}.name" data-t="string" value="${esc(o.name)}" style="width:${(o.name.length + 1) * 0.6}em" aria-label="Speaker name" autocomplete="off" spellcheck="false"><select class="rs" id="${pid(p + '.role')}" data-p="${p}.role" data-t="string" aria-label="Speaker type">${Object.entries(
-      ROLES,
-    )
-      .map(([k, t]) => `<option value="${k}"${o.role === k ? ' selected' : ''}>${t}</option>`)
-      .join(
-        '',
-      )}</select><span class="note">Output ${i + 1}</span>${m >= 0 ? `<button class="t" data-a="ch" data-i="${m}">Go to ${mn}</button>` : ''}</div><div class="row"><button class="b" data-a="solo" aria-pressed="${so.has(i)}">Solo</button><button class="b red" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}">${o.on ? 'Mute' : 'Muted'}</button></div></div>
+    return `<button class="back" data-a="all12">All speakers</button><div class="row sp hdr" style="--c:${col(o.role)}"><div class="row"><input class="ttl" id="${pid(p + '.name')}" maxlength="8" data-p="${p}.name" data-t="string" value="${esc(o.name)}" style="width:${(o.name.length + 1) * 0.6}em" aria-label="Speaker name" autocomplete="off" spellcheck="false"><select class="rs" id="${pid(p + '.role')}" data-p="${p}.role" data-t="string" aria-label="Speaker type">${roles(o)}</select><span class="note">Output ${i + 1}</span>${m >= 0 ? `<button class="t" data-a="ch" data-i="${m}">Go to ${mn}</button>` : ''}</div><div class="row"><button class="b" data-a="solo" aria-pressed="${so.has(i)}">Solo</button><button class="b red" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}">${o.on ? 'Mute' : 'Muted'}</button></div></div>
 <svg class="ch" id="ec" role="img" aria-label="Filter curve. Drag the points to change it."></svg>${(() => {
       const m = inS(C(), i);
       return m && m.b.length
@@ -245,18 +237,18 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
     const st = dm
       ? { start: 'Dirac Live opens on the computer in a moment.', on: 'Measure and export in Dirac Live, on the computer. When you finish, close it or press Stop, and the new filter is read from the DSP.' }[dm] || 'Dirac Live is stopping.'
       : !L
-      ? 'Connect the DSP to see the filter of this preset.'
-      : !dsN[S.p]
-        ? 'Reading.'
-        : !s
-          ? 'This preset has no Dirac filter.'
-          : dfP >= 0
-            ? `Reading the filter, <span id="dpr">${dfP}%</span>`
-            : dfE
-              ? esc(dfE)
-              : s.odd
-                ? 'This preset has a Dirac filter saved in a way this app does not know.'
-                : 'Last Dirac session: ' + sesT(s) + (s.d ? '. ' + esc(s.d) : '') + '.';
+        ? 'Connect the DSP to see the filter of this preset.'
+        : !dsN[S.p]
+          ? 'Reading.'
+          : !s
+            ? 'This preset has no Dirac filter.'
+            : dfP >= 0
+              ? `Reading the filter, <span id="dpr">${dfP}%</span>`
+              : dfE
+                ? esc(dfE)
+                : s.odd
+                  ? 'This preset has a Dirac filter saved in a way this app does not know.'
+                  : 'Last Dirac session: ' + sesT(s) + (s.d ? '. ' + esc(s.d) : '') + '.';
     const miss =
       !M && (s || !L)
         ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p><label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label></div>`
@@ -355,8 +347,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     )}<svg class="ch lo" id="ic" role="img" aria-label="Input filters"></svg>${xf(p + '.hp', 'High-pass to the speakers', swt(s.lh >= 0, 'Same as ' + (s.lh >= 0 ? esc(c.ins[s.lh].name) : qn), `data-a="pair" data-k="${p}.lh" data-v="${s.lh >= 0 ? -1 : q}"`))}<div class="col">${tog(p + '.on', 'Send to the bass sum')}</div>${s.on ? `${num(p + '.gain', 'Level into the bass sum', 0.5, 'dB')}${xf(p + '.lp', 'Low-pass to the bass sum', swt(s.ll >= 0, 'Same as ' + (s.ll >= 0 ? esc(c.ins[s.ll].name) : qn), `data-a="pair" data-k="${p}.ll" data-v="${s.ll >= 0 ? -1 : q}"`))}` : ''}`;
   },
   n_d(d) {
-    const c = C(),
-      h = S.hw;
+    const c = C();
     return `<h2>Dirac ${d + 1}</h2><p class="note">${dflP()?.g[d] != null ? `The calibration set this channel to ${nf(dflP().g[d])} dB and ${nf(dflP().d[d] / 48, 2)} ms. They stay even with Dirac off.` : 'The gain and delay that the calibration adds stay even with Dirac off.'} <button class="t" data-a="seed" data-i="${d}">What Dirac measured and applied</button></p>${this.wset(
       'Comes from',
       c.rt.map((r, i) => [`rt.${i}.${d}`, inName(i)]),
@@ -402,11 +393,7 @@ ${sec(
   `<div class="spk">${c.outs
     .map(
       (o, i) =>
-        `<div style="--c:${col(o.role)}"><span class="note"><i></i>Output ${i + 1}</span><input id="s${pid('outs.' + i + '.name')}" maxlength="8" data-p="outs.${i}.name" data-t="string" value="${esc(o.name)}" aria-label="Name of output ${i + 1}" autocomplete="off" spellcheck="false"><select id="s${pid('outs.' + i + '.role')}" data-p="outs.${i}.role" data-t="string" aria-label="Type of output ${i + 1}">${Object.entries(
-          ROLES,
-        )
-          .map(([k, t]) => `<option value="${k}"${o.role === k ? ' selected' : ''}>${t}</option>`)
-          .join('')}</select></div>`,
+        `<div style="--c:${col(o.role)}"><span class="note"><i></i>Output ${i + 1}</span><input id="s${pid('outs.' + i + '.name')}" maxlength="8" data-p="outs.${i}.name" data-t="string" value="${esc(o.name)}" aria-label="Name of output ${i + 1}" autocomplete="off" spellcheck="false"><select id="s${pid('outs.' + i + '.role')}" data-p="outs.${i}.role" data-t="string" aria-label="Type of output ${i + 1}">${roles(o)}</select></div>`,
     )
     .join('')}</div>`,
 )}
@@ -472,14 +459,7 @@ function mea(c, n) {
     z = v;
     if ((h -= q) <= 0) break;
   }
-  return {
-    d,
-    f: f => {
-      const x = clamp((Math.log(f / 20) / Math.log(1000)) * (MN - 1), 0, MN - 1),
-        i = Math.min(MN - 2, Math.floor(x));
-      return (V[i] + (V[i + 1] - V[i]) * (x - i) - z) / 10;
-    },
-  };
+  return { d, f: f => (lerpF(V, f) - z) / 10 };
 }
 // Bands added on this screen that are still at 0 dB: shown until the speaker on screen changes
 const nbs = new Set();
@@ -504,20 +484,20 @@ function head() {
   st.textContent = dm
     ? 'Dirac Live'
     : live()
-    ? dev
-      ? ro
-        ? 'Read only'
-        : uns
-          ? 'Live, not saved'
-          : 'Live'
-      : gl
-        ? 'Go live'
-        : 'Reading'
-    : asleep
-      ? 'Paused'
-      : lost
-      ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
-      : 'Simulation';
+      ? dev
+        ? ro
+          ? 'Read only'
+          : uns
+            ? 'Live, not saved'
+            : 'Live'
+        : gl
+          ? 'Go live'
+          : 'Reading'
+      : asleep
+        ? 'Paused'
+        : lost
+          ? { car: 'Car offline', dsp: 'DSP offline' }[away] || (ws ? 'Connecting' : ON ? 'Offline' : 'DSP offline')
+          : 'Simulation';
   st.className = dm ? 'wn' : live() ? (dev && !ro ? 'ok' : 'wn') : lost && !asleep ? 'no' : '';
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
@@ -528,12 +508,12 @@ function head() {
       w = dm
         ? { start: 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
         : asleep
-        ? 'Paused, to leave the DSP free. What you see is from before.'
-        : waking && lost && !away
-          ? 'Connecting again.'
-          : live() && !dev && !gl
-            ? `Reading preset ${S.p + 1} from the DSP. The first time takes about 5 seconds.`
-            : '';
+          ? 'Paused, to leave the DSP free. What you see is from before.'
+          : waking && lost && !away
+            ? 'Connecting again.'
+            : live() && !dev && !gl
+              ? `Reading preset ${S.p + 1} from the DSP. The first time takes about 5 seconds.`
+              : '';
     e.hidden = !w;
     if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
     e.lastChild.hidden = dm ? dm === 'end' : !asleep;
@@ -657,7 +637,7 @@ function chart(id, lo, hi, step, cs, nodes, xs) {
     }
   });
   g += '</g>';
-  const mk = S.mko && /^(ec|xc|cc|cp)$/.test(id) ? S.mk : [];
+  const mk = S.mko && /^(ec|cc|cp)$/.test(id) ? S.mk : [];
   mk.forEach(f => {
     g += `<line x1="${x(f)}" x2="${x(f)}" y1="${T}" y2="${h - B}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 4"/>`;
     cs.forEach(c => {
