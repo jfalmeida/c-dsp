@@ -16,6 +16,7 @@ typedef struct Page Page;
 void hub_start(void);
 Page *hub_come(bool online, int id);               /* a page opened: id says which one to net.c or tunnel.c */
 void hub_msg(Page *p, const u8 *d, int n);         /* it said something */
+void hub_stop(void);                               /* before starting again: saves what is waiting and lets go of the DSP */
 void hub_gone(Page *p);                            /* it closed. What it had asked is done first. p is not to be used any more */
 
 /* ---- trace.c: what happened, to find faults. The frames only go to a ring in memory, lost with the power: writing them would wear out the flash.

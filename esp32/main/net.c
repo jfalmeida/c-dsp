@@ -286,6 +286,7 @@ static bool give(Conn *c) { /* false: it is over */
 }
 static void *run(void *x) {
     for (;;) {
+        p_alive();
         fd_set r, w;
         int top = srv > wake_ ? srv : wake_;
         FD_ZERO(&r);

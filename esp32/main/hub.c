@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define NW 1976
 #define VALUES (7 + 4 * NW)
@@ -41,6 +42,7 @@ static int target = -1, last_v;
 static int64_t step;
 static int64_t keep;         /* when the notes that changed are to be kept */
 static uint16_t changed;
+static volatile bool stop, stopped;
 
 static u8 *seal(u8 *f) {
     u8 s = 0;
@@ -555,7 +557,7 @@ static void note_in(Page *p, const u8 *d, int n) {
 static void keep_notes(void) {
     char k[12];
     for (int i = 0; i < 16; i++) if (changed & 1 << i) {
-        snprintf(k, sizeof k, "n.%s", notes[i]);
+        snprintf(k, sizeof k, "n.%.7s", notes[i]);
         p_put(k, note[i]->d, note[i]->n);
     }
     changed = 0, keep = 0;
@@ -621,6 +623,13 @@ static void *run(void *x) {
     recall_notes();
     for (;;) {
         p_alive();
+        if (stop) {
+            if (open_) save_pending(true);
+            if (open_) p_usb_close();
+            keep_notes();
+            stopped = true;
+            return x;
+        }
         int64_t now = p_ms(), at = now + (open_ ? 40 : 1000);
         Page *p, *q;
         Msg *m = NULL;
@@ -697,6 +706,10 @@ void hub_start(void) {
     pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
     pthread_cond_init(&cv, &a);
     pthread_create(&t, NULL, run, NULL);
+}
+void hub_stop(void) {
+    stop = true;
+    for (int i = 0; i < 80 && !stopped; i++) usleep(100000);
 }
 Page *hub_come(bool online, int id) {
     Page *p = calloc(1, sizeof *p);

@@ -27,3 +27,4 @@ dirac/build/
 esp32/build/
 esp32/sdkconfig
 esp32/host/bridge
+esp32/build-emu/
