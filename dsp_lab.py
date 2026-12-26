@@ -4,6 +4,7 @@
   python3 dsp_lab.py              Simulated DSP. The official plugin and this app can both connect to it.
   python3 dsp_lab.py real         Real DSP over USB, read only: what the app writes is stopped.
   python3 dsp_lab.py real --write Real DSP, with writing. Amplifiers off the first time.
+  python3 dsp_lab.py backup       Real DSP: copies the four presets to backup/. It only reads and changes preset, and ends on the one it found.
   python3 dsp_lab.py --reset      Simulated DSP as it leaves the factory. Without this, it remembers the last time.
   python3 dsp_lab.py compare      Compares what the plugin and the app sent in the last session.
 
@@ -1352,6 +1353,99 @@ def lan_ip():
         s.close()
 
 
+class Nobody:
+    """Takes the place of the pages while a backup is made."""
+
+    def lost(self):
+        sys.exit("Stopped: the DSP went away.")
+
+    def unsolicited(self, x):
+        pass
+
+
+async def backup(o):
+    """The four presets as the DSP holds them, in one file. Never writes a value: the only thing it sends that is not a question is the change of preset."""
+    dsp = Real(o.helper)
+    dsp.find()
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("127.0.0.1", PORT))
+    except OSError:
+        sys.exit("Something is using the DSP already. Stop dsp_lab.py (Ctrl+C), close the official plugin, and run again.")
+    finally:
+        s.close()
+
+    async def ask(*b):
+        for _ in range(3):
+            x = await dsp.request(seal([len(b) + 1, *b]))
+            if x and x[0] == len(x) and len(x) > 4:
+                return x
+        raise OSError("The DSP did not answer %s." % bytes(b).hex())
+
+    async def slot():
+        return (await ask(5, 0xFF, 0xD8, 4))[4] & 3
+
+    async def section(n):
+        b, at = b"", None
+        need = 7 + 4 * 1976 if n == 1 else 3
+        while len(b) < need:
+            x = await ask(8, n | (128 if b else 0), min(58, need - len(b)) if n == 1 or b else 3)
+            a = int.from_bytes(x[2:5], "big")
+            if at not in (None, a):
+                raise OSError("The reading lost its place.")
+            b += x[5:]
+            at = a + len(x) - 5
+            if n == 2 and need == 3:
+                need = b[1] << 8 | b[2]
+                if b[0] != 5 or not 3 <= need <= 3000:
+                    raise OSError("The list of filters makes no sense.")
+        return b
+
+    async def go(p):
+        x = await dsp.request(seal([4, 0x25, p, 1]))
+        for _ in range(20):
+            await asyncio.sleep(0.5)
+            try:
+                if await slot() == p:
+                    return await asyncio.sleep(1)
+            except OSError:
+                pass
+        raise OSError("The DSP did not change to preset %d (answer %s)." % (p + 1, x.hex() if x else "none"))
+
+    try:
+        await dsp.open(Nobody())
+        first = await slot()
+        out = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "in_use": first + 1, "stamps": (await ask(5, 0xFF, 0xC8, 16))[4:].hex(), "presets": {}}
+        try:
+            for p in [first] + [x for x in range(4) if x != first]:
+                if p != first:
+                    await go(p)
+                for _ in range(3):
+                    a, b = [(await section(1), await section(2)) for _ in range(2)]
+                    if a == b:
+                        break
+                else:
+                    raise OSError("Preset %d read differently each time." % (p + 1))
+                name = b"".join([(await ask(5, 0xF0 | p, k, 59))[4:63] for k in (0, 59)])
+                out["presets"][p + 1] = {"values": a[0].hex(), "filters": a[1].hex(), "dirac": name.hex()}
+                print("Preset %d   read twice, the same both times" % (p + 1))
+        finally:
+            if await slot() != first:
+                await go(first)
+        print("Back on preset %d" % (first + 1))
+        os.makedirs(os.path.join(HERE, "backup"), exist_ok=True)
+        path = os.path.join(HERE, "backup", time.strftime("presets_%Y-%m-%d_%H%M%S.json"))
+        json.dump(out, open(path, "w"), indent=1)
+        print("Saved in   " + path)
+    except OSError as e:
+        print("Stopped: %s Nothing was saved." % e)
+    finally:
+        if getattr(dsp, "w", None):
+            await dsp.close()
+        dsp.stop()
+
+
 async def main(o):
     real = o.mode == "real"
     if o.reset and os.path.exists(STATE):
@@ -1403,7 +1497,7 @@ async def main(o):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "compare"])
+    ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "backup", "compare"])
     ap.add_argument("session", nargs="?", help="compare: which file of logs/ to use")
     ap.add_argument("--write", action="store_true", help="real: let the app write to the DSP")
     ap.add_argument("--cap", type=float, default=-10, help="real: loudest volume the app can ask for, in dB")
@@ -1419,6 +1513,12 @@ if __name__ == "__main__":
     ap.add_argument("--no08", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-echo", action="store_true", help=argparse.SUPPRESS)
     o = ap.parse_args()
+    if o.mode == "backup":
+        try:
+            asyncio.run(backup(o))
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        sys.exit()
     if o.mode == "compare":
         compare(o.session)
     else:

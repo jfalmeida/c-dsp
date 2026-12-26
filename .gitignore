@@ -18,3 +18,4 @@ medidas.jsonl
 server/public/index.html
 .wrangler/
 node_modules/
+backup/
