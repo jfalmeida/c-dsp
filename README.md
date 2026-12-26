@@ -10,6 +10,7 @@ December 2026:
 
 - The app works against a simulated DSP (`dsp_lab.py`), with several pages open at once.
 - On a real C-DSP (firmware 2.11, on the bench, through a Mac) it reads the presets, changes preset and writes a whole tuning, which reads back equal. Playing without saving, volume, mute and Dirac on/off are still to be tested there. The protocol comes from reading the official plugin (v1.14) and the firmware.
+- Dirac Live works on that DSP through `dirac/`, with the USB carried over TCP: it connects, measures and exports (7 channels in about 2 s). So does the button in the app. The TCP link has only been used inside one Mac so far, not over Wi-Fi.
 - Online access, for a car whose browser refuses local addresses, works on Cloudflare with the simulated DSP. It has not been tried in the car yet.
 - The ESP32 firmware that will sit between the browser and the USB port of the DSP is not written.
 
@@ -21,10 +22,11 @@ December 2026:
 | `dsp_lab.py` | Test bench for a computer: a fake DSP, or a bridge to the real one over USB. Python 3.8 or newer, no packages. |
 | `src/` | Source of the app and `make.py`, which builds `index.html`. |
 | `server/`, `wrangler.jsonc` | The server for online access: a Cloudflare Worker that joins the pages and the car. |
-| `tests/` | The scripts used to check the app against the fake DSP. |
+| `dirac/` | Dirac Live without the DSP on its own USB port: carries the USB of the official Dirac program over TCP. For a Mac. |
+| `tests/` | The scripts used to check the app against the fake DSP. How to run them is in `tests/README.md`. |
 | `docs/usb-protocol.md` | Protocol notes: USB frames, addresses, reading a preset back, what the ESP32 must do. |
 | `docs/online-access.md` | Online access: how it works, how to set it up, the messages, what is safe. |
-| `docs/firmware-notes.md` | What the main board firmware does, command by command, and why Dirac Live needs the USB cable. |
+| `docs/firmware-notes.md` | What the main board firmware does, command by command, the filters Dirac Live leaves in the DSP, and how Dirac Live reaches it over the network. |
 
 ## Try it
 
@@ -48,7 +50,7 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
 - "Measure with Dirac Live", on the Dirac page, gives the DSP to the official Dirac programs on the Mac (`dirac/`) and takes it back when they end. It needs the official plugin, Dirac Live, a valid licence and the command line tools of Apple. Nothing of the licence or of Dirac is changed.
-- The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. Reading the filter needs the ESP32: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
+- The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. Reading the filter needs the whole 64-byte reports of the DSP: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
 - The measurement is not in the DSP. The bench looks for it in the Dirac Live projects of the computer (`--dirac`, default `~/Dirac/projects`, read only), or a `.liveproject` is opened by hand. Only the averages are kept, and the open pages share them.
 - The bench opens the USB link with the first page and closes it 10 seconds after the last one (`--idle`), saving first what was still to be saved. The ESP32 has to do the same: the DSP firmware can hang if the link is up and nobody reads it.
 
@@ -74,7 +76,7 @@ This writes `index.html` and `tests/test.html`.
 
 ## Tests
 
-Build first, because `tests/test.html` comes from the build. Then run them from the repository root, for example `python3 tests/t_hold.py` or `node tests/dec.js`. They need Python with Playwright (Chromium) and Node. The bench tests need `factory.xml`, and `dec.js` and `fn.py` also need `tune.xml` (any tuning saved by the official plugin), both beside `dsp_lab.py`. `t_review.py` has one check per fault found in the review of December 2026. `t_online.py` needs `wrangler` (set `WRANGLER` to its path).
+Build first, then run them one at a time from the repository root, for example `python3 tests/t_hold.py`. What each one needs is in `tests/README.md`.
 
 ## Fonts
 
