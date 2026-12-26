@@ -24,25 +24,23 @@ def main(port=5334):
     while True:
         c, _ = s.accept()
         c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        r = c.makefile("rb")
-        if r.readline(20) != b"CDSP-USB 1\n":
-            c.close()
-            continue
-        c.sendall(b"OK\n")
-        print("fakehost: in use", flush=True)
         try:
-            while len(x := r.read(64)) == 64:
-                f = report(x)
-                if f is None:
-                    print("fakehost: a report that makes no sense, starts with", x[:4].hex(), flush=True)
+            with c, c.makefile("rb") as r:  # both, or the client is left hanging
+                if r.readline(20) != b"CDSP-USB 1\n":
                     continue
-                a = None if f[1] in (0x40, 0x02) else asyncio.run(d.request(f))
-                print("fakehost: command %02X, %s" % (f[1], "no answer" if a is None else "%d bytes back" % len(a)), flush=True)
-                if a:
-                    c.sendall(a.ljust(64, b"\0"))
+                c.sendall(b"OK\n")
+                print("fakehost: in use", flush=True)
+                while len(x := r.read(64)) == 64:
+                    f = report(x)
+                    if f is None:
+                        print("fakehost: a report that makes no sense, starts with", x[:4].hex(), flush=True)
+                        continue
+                    a = None if f[1] in (0x40, 0x02) else asyncio.run(d.request(f))
+                    print("fakehost: command %02X, %s" % (f[1], "no answer" if a is None else "%d bytes back" % len(a)), flush=True)
+                    if a:
+                        c.sendall(a.ljust(64, b"\0"))
         except OSError:
             pass
-        c.close()
         print("fakehost: free", flush=True)
 
 
