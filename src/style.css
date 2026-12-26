@@ -1175,6 +1175,47 @@ svg.ch text {
 #toast:empty {
   display: none;
 }
+/* Reading, paused, connecting: shown only if it lasts, because a preset the bridge already knows is there at once */
+#wait {
+  position: fixed;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: min(94vw, 620px);
+  padding: 10px 12px 10px 20px;
+  min-height: 56px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
+  z-index: 8;
+  animation: late 0.15s 0.35s both;
+}
+#wait .b {
+  flex: none;
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (max-width: 899px) {
+  #wait {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'])),
+.held .hvol,
+.held #ps {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.35s;
+}
 dialog {
   border: 0;
   border-radius: 14px;

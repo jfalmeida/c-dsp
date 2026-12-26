@@ -54,7 +54,7 @@ The same on the local network and through the server. The first byte says what i
 ## Rules of the pages
 - With no DSP or no link, the controls are locked. Also while the page reads the preset.
 - A hidden page disconnects after 30 s and comes back when it is looked at, so a phone in a pocket does not keep the USB link up.
-- A visible page that nobody touches for 2 minutes lets go of the DSP ("Paused") and comes back at the first touch. The time is in Setup, Pause (0 = never) and is the same for every page. Unsaved changes are saved first. It does not happen with a solo or "listen without EQ" on, because those end when the page leaves.
+- A visible page that nobody touches for 2 minutes lets go of the DSP ("Paused") and only shows, until Reconnect is pressed (or the page is looked at again after being out of sight). The time is in Setup, Pause (0 = never) and is the same for every page. Unsaved changes are saved first. It does not happen with a solo or "listen without EQ" on, because those end when the page leaves.
 - After 5 minutes without a touch, the periodic questions through the server drop to one per second.
 - Changing to a preset this browser has never read: no sound until it is read, and it asks before playing if a tweeter has no protection.
 - Settings shared by every page, in the `set` note: `hold`, `nap`, `cap` (loudest volume), `guard` (lowest tweeter high-pass) and `t`, the time of the change. The newest wins. If the bridge loses the note, a page that has it sends it again.
@@ -62,7 +62,7 @@ The same on the local network and through the server. The first byte says what i
 
 ## Security
 - The bridge only lets through the commands the app uses: `05 08 14 31 38 39 3D`, `13 17 19 25 30 34 35 3F 42`, and `04` only to `FFE7`, `FF80`, `FF86` (6 bytes) and the four stamps (8 bytes). Never `11` or `24`.
-- The volume is limited in the bridge too (`--cap`), not only in the app.
+- The volume is limited in the bridge too, not only in the app: it takes `cap` from the `set` note, or -10 dB while there is none. The ESP32 has to do the same.
 - Session: a signed cookie, one year, for this site only. "Sign out of this browser" in Setup deletes it; a new password ends them all. Another site cannot use it (the server checks the origin).
 - `tunnel.json` (beside `dsp_lab.py`) holds the key and is not in the repository.
 

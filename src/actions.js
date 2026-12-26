@@ -225,7 +225,11 @@ const A = {
     commit();
     render();
   },
+  wake() {
+    wake();
+  },
   tolink() {
+    if (asleep) return wake();
     if (live() && !dev) return gl ? golive() : 0;
     if (live() && uns) return commit();
     S.tab = 'setup';
@@ -520,21 +524,21 @@ const A = {
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
 const stop = any => {
   const w = locked();
-  if (!w || (any && !lost && !ro)) return false; // any: does not depend on the preset being read
-  toast(w);
+  if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read
+  if ($('#wait').hidden) toast(w); // the notice already says it
   return true;
 };
-const ANY = new Set(['vol', 'sub', 'mute', 'preset', 'dirac', 'src']);
+const ANY = new Set(['mute']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop(ANY.has(b.dataset.a)))) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (/^(vol|sub)$/.test(t.id) && stop(true)) return head();
+  if (/^(vol|sub)$/.test(t.id) && stop()) return head();
   if (t.id === 'vol') setVol(+t.value);
   if (t.classList.contains('ttl')) t.style.width = (t.value.length + 1) * 0.6 + 'em';
   if (t.id === 'sub') {
@@ -548,7 +552,7 @@ document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
   if (+$('#view').dataset.of !== S.p && $('#view').contains(t)) return; // typed for a preset that is not the one in use any more
-  if (!/^(host|tu|tp)$/.test(t.id) && stop(t.id === 'ps')) {
+  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
     t.blur();
     if (t.id === 'ps') t.value = S.p;
     return render();

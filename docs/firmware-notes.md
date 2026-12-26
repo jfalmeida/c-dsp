@@ -74,6 +74,10 @@ Other meters: inputs 680 to 687, outputs 700 to 711, in and out of Dirac 1960 to
 - The firmware only takes USB as disconnected when the bus is suspended.
 - So the dangerous state is **connected with nobody reading**. Connected and always reading is what the official plugin does. Disconnected is safe too.
 
+## The flash and its wear
+- The firmware writes with opcodes `84` and `87` and pages of 512 bytes. Those are the two RAM buffers of an AT45 DataFlash: several writes to the same page cost one erase. The exact chip was not looked up on the board. The datasheets of that family give at least 100,000 erases per page.
+- Reading does not wear it. So the app plays changes without saving (`A0`) and saves them together (`C0`) a few seconds later.
+
 ## What the app shows of Dirac Live
 Read only. The Dirac page fills itself, per preset.
 - **Filter:** read from the DSP. `03 39 [channel]` gives the number of FIR coefficients (bytes 2 and 3), their address (4 and 5), the number of biquads (6 and 7) and their address (8 and 9), high byte first. `04 38 [address]` gives the place in the flash (bytes 4 to 6), and `06 3D [place, 3 bytes] [n]` the data, float32, low byte first. The official helper on port 5333 cuts the answer to `39` at 4 bytes, so **this does not work with `dsp_lab.py real`**: it needs somebody who reads the whole 64 bytes, such as the ESP32.

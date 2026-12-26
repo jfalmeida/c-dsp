@@ -36,7 +36,7 @@ python3 dsp_lab.py backup   # copies the four presets of the real DSP to backup/
 python3 dsp_lab.py real --write
 ```
 
-`real` uses the USB helper that ships inside the official plugin. With `--write`, the volume the app can ask for is capped (`--cap`, default -10 dB). Make the first writes with the amplifiers off.
+`real` uses the USB helper that ships inside the official plugin. With `--write`, the bridge holds the volume to the limit set in the app (Setup, Limits; -10 dB until somebody changes it), and `--cap` can make it lower. Make the first writes with the amplifiers off.
 
 The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a configuration saved by the official plugin with nothing changed. The file is not in this repository. Without it the fake DSP starts empty, and the app shows `Go live` instead of reading a preset.
 

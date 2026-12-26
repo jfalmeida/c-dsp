@@ -400,8 +400,8 @@ function wake() {
   connect();
   head();
 }
-// Any touch counts as use, and brings back a page that had let go
-for (const x of ['pointerdown', 'keydown', 'wheel']) addEventListener(x, wake, { capture: true, passive: true });
+// Any touch counts as use. A page that let go comes back with Reconnect, or when it is looked at again after being out of sight
+for (const x of ['pointerdown', 'keydown', 'wheel']) addEventListener(x, () => (used_ = Date.now()), { capture: true, passive: true });
 let used_ = Date.now(),
   waking = false;
 let nap = 0;
@@ -525,7 +525,9 @@ function ended() {
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  asleep || (waking && lost && !away)
+  asleep
+    ? 'Paused. Press Reconnect first.'
+    : waking && lost && !away
     ? 'Connecting again. Try in a moment.'
     : lost
     ? ON && away !== 'dsp'
@@ -959,7 +961,7 @@ function got(w, by, qt) {
   }
   if (!qt)
     toast(
-      keepOld ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
+      keepOld ? `Preset ${S.p + 1} was changed since this page last had it. This is what is in the DSP now. Undo brings back the old one.` : 'Live. This is the tuning in the DSP.',
     );
   if (!qt) render();
   else if (diff) softR();

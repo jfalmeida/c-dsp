@@ -663,6 +663,7 @@ class Hub:
         self.dsp, self.write, self.cap, self.clients, self.apps, self.echo, self.notes = dsp, write, cap, set(), set(), True, {}
         self.is_open, self.gate, self.idle, self.bye, self.pages = False, None, 10, None, set()
         self.unsaved, self.undo, self.preset = {}, {}, None  # by address: (page, frame). See "What is still to be saved"
+        self.copies, self.places, self.fill = {}, {}, None  # see "Copies of the presets"
         self.seen = {}
         self.target, self.ramp, self.last = None, None, 0  # volume on its way up, in the units of the DSP: half dB down from the maximum
         self.coming = 0  # clients waiting for the link to open
@@ -718,6 +719,7 @@ class Hub:
     def forget(self):
         """The link with the DSP ends. What was only playing may be gone when it is back, a solo too."""
         self.is_open, self.unsaved, self.undo, self.preset, self.target, self.seen = False, {}, {}, None, None, {}
+        self.places, self.fill = {}, None
         self.notes.pop("lis", None)
 
     # What is still to be saved. A change plays at once and goes to the flash a few seconds later, and the page that made it may be gone by then.
@@ -736,8 +738,98 @@ class Hub:
                 if len(f) > 9 and split_frames(f)[0] == [f] and f[1] in (0x13, 0x30) and f[2] == flag:
                     d[f[3:5]] = (send, f)
 
+    # Copies of the presets. Reading one from the DSP takes 146 questions of 28 ms, 4 seconds. So the bridge keeps what it read, puts in it what is
+    # saved after that, and answers the next reading itself. A copy only counts while its stamp is the one in the DSP: whoever else changes a preset
+    # (the official plugin) writes a new stamp. What is not understood throws the copies away. The ESP32 can do the same: 8.4 kB per preset.
+    async def reading(self, f, page):
+        """With the turn taken. The answer to an 08 from the copy, or None if it has to come from the DSP."""
+        sec = f[2] & 127
+        if sec not in (1, 2):
+            return None
+        if f[2] == 1:
+            self.places.pop(page, None)
+            self.fill = None
+            a, b = [await self.dsp.request(seal([5, 5, 0xFF, x, n])) for x, n in ((0xD8, 1), (0xC8, 16))]
+            if not a or len(a) < 5 or not b or len(b) < 20:
+                return None
+            p = a[4] & 3
+            stamp = b[4 + 4 * p:8 + 4 * p]
+            c = self.copies.get(p)
+            if c and c["stamp"] == stamp:
+                self.places[page] = [c, 1, 0]
+            else:
+                self.copies.pop(p, None)
+                self.fill = {"p": p, "stamp": stamp, "page": page, "at": {}, "b": {1: bytearray(), 2: bytearray()}}
+        at = self.places.get(page)
+        if not at:
+            return None
+        if not f[2] & 128 or sec != at[1]:
+            at[1:] = [sec, 0]
+        c, _, pos = at
+        d = bytes(c["b"][sec][pos:pos + min(f[3], 58)])
+        if not d:
+            return None
+        at[2] += len(d)
+        return bytes([len(d) + 5, 8]) + (c["at"][sec] + pos).to_bytes(3, "big") + d
+
+    def learn(self, f, rep, page):
+        """An answer of the DSP to an 08: one more piece of the copy being made."""
+        c, sec = self.fill, f[2] & 127
+        if not c:
+            return
+        if c["page"] is not page or sec not in (1, 2) or not rep or len(rep) < 6 or len(rep) > 63 or rep[1] != 8:
+            self.fill = None
+            return
+        a, b = int.from_bytes(rep[2:5], "big"), c["b"][sec]
+        if not f[2] & 128:
+            b.clear()
+            c["at"][sec] = a
+        if a != c["at"].get(sec, -1) + len(b):
+            self.fill = None
+            return
+        b += rep[5:]
+        if sec == 2 and len(b) > 2 and len(b) >= (b[1] << 8 | b[2]):
+            if len(c["b"][1]) == 7 + 4 * 1976 and b[0] == 5 and len(b) == (b[1] << 8 | b[2]):
+                self.copies[c["p"]] = c
+            self.fill = None
+
+    def follow(self, f):
+        """A write got to the DSP: the copy of that preset takes it too, if it goes to the flash."""
+        c = f[1]
+        if c == 4 and f[2] == 0xFF and 0xC8 <= f[3] <= 0xD7:
+            x = self.copies.get((f[3] - 0xC8) // 4)
+            if x and f[0] == 8 and f[3] % 4 == 0:
+                x["stamp"] = bytes(f[4:8])
+            elif x:
+                self.copies.pop((f[3] - 0xC8) // 4)
+        elif c in (0x13, 0x30, 0x19):
+            if c != 0x19 and f[2] & 0x20:
+                return  # only plays
+            self.fill = None
+            x, a = self.copies.get(self.preset), f[3] << 8 | f[4]
+            if self.preset is None:
+                self.copies = {}
+            elif x and c == 0x19:
+                b = x["b"][2]
+                for i in range(3, len(b) - 2, 3):
+                    if b[i + 1] << 8 | b[i + 2] == a:
+                        b[i] = b[i] & 127 | f[2] & 128
+                        return
+                del self.copies[self.preset]
+            elif x:
+                v = f[7:-1] if c == 0x30 else f[5:-1]
+                if a + len(v) // 4 > 1976 or len(v) % 4:
+                    del self.copies[self.preset]
+                else:
+                    x["b"][1][7 + 4 * a:7 + 4 * a + len(v)] = v
+        elif c in (0x02, 0x03, 0x06, 0x07, 0x09, 0x12, 0x3F) and not (c == 0x3F and f[0] == 3):
+            self.copies, self.fill = {}, None
+        elif c == 0x25:
+            self.fill = None
+
     def wrote(self, f):
         """A write got to the DSP."""
+        self.follow(f)
         if f[1] in (0x13, 0x30):
             n = (f[0] - 5) // 4 if f[1] == 0x13 else 1
             for k in range(n):
@@ -810,7 +902,7 @@ class Hub:
         for send in list(self.clients):
             send(x)
 
-    async def one(self, who, f):
+    async def one(self, who, f, page=None):
         """One frame, with the turn already taken. Returns what the DSP said, and the frame if it was a write that got there."""
         extra = ""
         if who != "plugin":
@@ -821,8 +913,8 @@ class Hub:
                 if not self.write:
                     self.note(who, f, None, "STOPPED: read only, run with --write")
                     return b"\x01", None
-                if f[1] == 0x42 and f[2] < -2 * self.cap:
-                    f, extra = seal([*f[:2], int(-2 * self.cap), *f[3:-1]]), "volume limited to %g dB" % self.cap
+                if f[1] == 0x42 and f[2] < -2 * self.limit():
+                    f, extra = seal([*f[:2], int(-2 * self.limit()), *f[3:-1]]), "volume limited to %g dB" % self.limit()
             if f[1] == 0x42 and f[2] == 0xFF and f[0] > 3:  # only the subwoofer: the volume stays what it is now, not what the page thinks it is
                 v = await self.volume()
                 if v is None:
@@ -830,7 +922,18 @@ class Hub:
                 f = seal([*f[:2], v, *f[3:-1]])
             if f[1] == 0x08 and f[2] == 1:  # someone is about to read the preset from the flash: let it hold what plays
                 await self.save_pending(False)
+        if f[1] == 0x25 and (self.unsaved or self.undo):  # the DSP is about to load another preset: save what any page changed in this one
+            await self.save_pending(False)
+        rep = await self.reading(f, page) if f[1] == 0x08 and who != "plugin" else None
+        if rep is not None:
+            if f[2] == 1:
+                self.note(who, f, rep, "from the copy kept here")
+            return rep, None
+        if who == "plugin" and is_write(f) and f[1] in (0x13, 0x30, 0x19):
+            self.copies, self.fill = {}, None
         rep = await self.dsp.request(f)
+        if f[1] == 0x08:
+            self.learn(f, rep, page)
         if rep is None:
             extra = (extra + " UNKNOWN ANSWER").strip() if isinstance(self.dsp, Fake) else (extra + " no answer in time").strip()
         self.note(who, f, rep, extra)
@@ -840,6 +943,8 @@ class Hub:
             self.preset = rep[4] & 3
         if not is_write(f):
             return rep, None
+        if rep is None or f[1] in (0x13, 0x30, 0x19, 0x04) and rep != b"\1":  # not known what the flash holds now
+            self.copies, self.fill = {}, None
         if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
             return None, seal([3, 7, 2])
         self.wrote(f)
@@ -854,7 +959,7 @@ class Hub:
 
     async def handle(self, who, f, send):
         async with self.turn:
-            rep, w = await self.one(who, f)
+            rep, w = await self.one(who, f, send)
         if rep is not None:
             send(rep)
         self.tell([w] if w else [], send)
@@ -877,7 +982,7 @@ class Hub:
                     self.note(who, f, None, "STOPPED: it was for preset %d" % (d[3] + 1))
                     out += b"\1\xfe"
                     continue
-                rep, w = (None, None) if miss > 2 else await self.one(who, f)
+                rep, w = (None, None) if miss > 2 else await self.one(who, f, send)
                 miss = miss + 1 if rep is None else 0
                 out += bytes([len(rep)]) + rep if rep else b"\0"
                 if w:
@@ -898,6 +1003,16 @@ class Hub:
         v = await self.dsp.request(seal([5, 5, 0xFF, 0xDA, 1]))
         return v[4] if v and len(v) > 4 else None
 
+    def limit(self):
+        """The loudest volume let through to the real DSP: the one set in the app (Setup, Limits), which every page shares, or -10 dB while nobody
+        said. --cap can only make it lower."""
+        try:
+            x = float(json.loads(self.notes["set"][1:].decode())["v"]["cap"])
+            x = x if -40 <= x <= 0 else -10
+        except (KeyError, ValueError, TypeError):
+            x = -10
+        return x if self.cap is None else min(x, self.cap)
+
     async def set_volume(self, who, d, send):
         a, b = d[1], d[2]
         async with self.turn:
@@ -906,7 +1021,7 @@ class Hub:
             if v is None or self.ro() or not min(v, t) - 2 <= a <= max(v, t) + 2:
                 return send(bytes([0xF8, 0, 255 if v is None else v]))
             if isinstance(self.dsp, Real):
-                b = max(b, int(-2 * self.cap))
+                b = max(b, int(-2 * self.limit()))
             self.target, self.last = None, v
             if b >= v:
                 await self.one(who, seal([3, 0x42, b]))
@@ -1500,7 +1615,7 @@ if __name__ == "__main__":
     ap.add_argument("mode", nargs="?", default="fake", choices=["fake", "real", "backup", "compare"])
     ap.add_argument("session", nargs="?", help="compare: which file of logs/ to use")
     ap.add_argument("--write", action="store_true", help="real: let the app write to the DSP")
-    ap.add_argument("--cap", type=float, default=-10, help="real: loudest volume the app can ask for, in dB")
+    ap.add_argument("--cap", type=float, default=None, help="real: a volume limit of the bridge, in dB, on top of the one set in the app")
     ap.add_argument("--lan", action="store_true", help="let other devices on the same network open the app")
     ap.add_argument("--reset", action="store_true", help="fake: back to the factory state")
     ap.add_argument("--idle", type=float, default=10, help="seconds without pages until the USB is let go")

@@ -1167,6 +1167,47 @@ svg.ch text {
 #toast:empty {
   display: none;
 }
+/* Reading, paused, connecting: shown only if it lasts, because a preset the bridge already knows is there at once */
+#wait {
+  position: fixed;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: min(94vw, 620px);
+  padding: 10px 12px 10px 20px;
+  min-height: 56px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
+  z-index: 8;
+  animation: late 0.15s 0.35s both;
+}
+#wait .b {
+  flex: none;
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (max-width: 899px) {
+  #wait {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'])),
+.held .hvol,
+.held #ps {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.35s;
+}
 dialog {
   border: 0;
   border-radius: 14px;
@@ -1674,6 +1715,7 @@ dialog p {
 <div id="app"><header><button id="st" data-a="tolink" aria-label="Connection"></button><select id="ps" aria-label="Preset"></select><button id="lst" data-a="clr" aria-label="Stop solo and listening without EQ" hidden></button><i class="fx"></i>
 <button class="ic" data-a="undo" id="bu" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10"/></svg></button><button class="ic" data-a="redo" id="br" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H9a5 5 0 0 0 0 10"/></svg></button>
 <div class="hvol"><button data-a="vol" data-d="-1" aria-label="Volume down">−</button><span id="hv" data-a="go" data-k="tab" data-v="listen" role="button" tabindex="0"></span><button data-a="vol" data-d="1" aria-label="Volume up">+</button></div><button class="b red" data-a="mute" id="hm" aria-pressed="false">Mute</button></header>
+<div id="wait" role="status" hidden><span></span><button class="b" data-a="wake">Reconnect</button></div>
 <nav id="nav" aria-label="Screens"></nav><main id="view"></main></div>
 <div id="toast" role="status"></div><div id="tip" role="tooltip" hidden></div><dialog id="dlg"><h2 id="dt"></h2><p id="dp"></p><div class="row"><button class="b danger" id="dy"></button><button class="b" id="dn">Cancel</button></div></dialog>
 <script>
@@ -3102,8 +3144,8 @@ function wake() {
   connect();
   head();
 }
-// Any touch counts as use, and brings back a page that had let go
-for (const x of ['pointerdown', 'keydown', 'wheel']) addEventListener(x, wake, { capture: true, passive: true });
+// Any touch counts as use. A page that let go comes back with Reconnect, or when it is looked at again after being out of sight
+for (const x of ['pointerdown', 'keydown', 'wheel']) addEventListener(x, () => (used_ = Date.now()), { capture: true, passive: true });
 let used_ = Date.now(),
   waking = false;
 let nap = 0;
@@ -3227,7 +3269,9 @@ function ended() {
 }
 // Why nothing can be changed now, or ''
 const locked = () =>
-  asleep || (waking && lost && !away)
+  asleep
+    ? 'Paused. Press Reconnect first.'
+    : waking && lost && !away
     ? 'Connecting again. Try in a moment.'
     : lost
     ? ON && away !== 'dsp'
@@ -3661,7 +3705,7 @@ function got(w, by, qt) {
   }
   if (!qt)
     toast(
-      keepOld ? 'Read from the DSP. The copy kept here was different: Undo, on the Tune page, brings it back.' : 'Live. This is the tuning in the DSP.',
+      keepOld ? `Preset ${S.p + 1} was changed since this page last had it. This is what is in the DSP now. Undo brings back the old one.` : 'Live. This is the tuning in the DSP.',
     );
   if (!qt) render();
   else if (diff) softR();
@@ -4679,7 +4723,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -4708,7 +4752,7 @@ ${sec(
     .join('')}</div>`,
 )}
 ${sec('Saving', 'A change is heard at once. It is written to the memory of the DSP when nothing has changed for this long, so that dragging a point does not write there dozens of times. With 0, every change is written at once, as the official plugin does. Until it is written, a change is lost if the DSP loses power.', `<div class="flds">${nf2('hold', 'Save after', S.hold, 's')}</div><div class="row" id="svr" ${uns ? '' : 'hidden'}><span class="note">There are changes not saved yet.</span><button class="b" data-a="savenow">Save now</button></div>`)}
-${sec('Pause', 'A page that nobody touches for this long lets go of the DSP, and comes back at the first touch. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
+${sec('Pause', 'A page that nobody touches for this long lets go of the DSP and only shows. Reconnect brings it back. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
 ${sec('Limits', 'The app does not go past these. They are the same on every page.', `<div class="flds">${nf2('cap', 'Loudest volume', S.cap, 'dB')}${nf2('guard', 'Lowest tweeter high-pass', S.guard, 'Hz')}</div>`)}
 ${sec(
   'Subwoofer control',
@@ -4817,6 +4861,22 @@ function head() {
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
   $('#lst').hidden = !ls;
+  // While nothing can be changed: say why, and grey out what does not answer. A bench that only reads says so at the top, and everything can be seen
+  {
+    const e = $('#wait'),
+      w = asleep
+        ? 'Paused, to leave the DSP free. What you see is from before.'
+        : waking && lost && !away
+          ? 'Connecting again.'
+          : live() && !dev && !gl
+            ? `Reading preset ${S.p + 1} from the DSP. The first time takes about 5 seconds.`
+            : '';
+    e.hidden = !w;
+    if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
+    e.lastChild.hidden = !asleep;
+    $('#app').classList.toggle('held', !!w);
+    $('#ps').disabled = !!w || (lost && !asleep);
+  }
   {
     const h = S.cfg.map((x, i) => `<option value="${i}"${i === S.p ? ' selected' : ''}>${i + 1}  ${esc(x.name)}</option>`).join(''),
       e = $('#ps');
@@ -4840,7 +4900,30 @@ function head() {
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
   }
 }
+// The back button of the browser goes back one screen of the app, and only then leaves it. On Tune, one speaker is a screen of its own
+const place = () => [S.tab, S.tab === 'tune' && S.ch >= 0 ? S.ch : -1];
+function trail() {
+  try {
+    const k = place(),
+      h = history.state?.at;
+    if (h && h[0] === k[0] && h[1] === k[1]) return;
+    // From one speaker straight to another is the same screen
+    if (!h || (h[0] === k[0] && h[1] >= 0 && k[1] >= 0)) history.replaceState({ at: k }, '');
+    else history.pushState({ at: k }, '');
+  } catch {} // some frames do not allow it
+}
+addEventListener('popstate', e => {
+  const k = e.state?.at;
+  if (!k || !V[k[0]]) return;
+  if ($('#dlg').open) $('#dlg').close();
+  S.tab = k[0];
+  if (k[0] === 'tune') S.ch = k[1];
+  save();
+  render();
+  $('#view').scrollTop = 0;
+});
 function render() {
+  trail();
   const m = $('#view'),
     t = m.scrollTop,
     e = document.activeElement,
@@ -5423,7 +5506,11 @@ const A = {
     commit();
     render();
   },
+  wake() {
+    wake();
+  },
   tolink() {
+    if (asleep) return wake();
     if (live() && !dev) return gl ? golive() : 0;
     if (live() && uns) return commit();
     S.tab = 'setup';
@@ -5718,21 +5805,21 @@ const A = {
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
 const stop = any => {
   const w = locked();
-  if (!w || (any && !lost && !ro)) return false; // any: does not depend on the preset being read
-  toast(w);
+  if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read
+  if ($('#wait').hidden) toast(w); // the notice already says it
   return true;
 };
-const ANY = new Set(['vol', 'sub', 'mute', 'preset', 'dirac', 'src']);
+const ANY = new Set(['mute']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && (LOOK.has(b.dataset.a) || !stop(ANY.has(b.dataset.a)))) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (/^(vol|sub)$/.test(t.id) && stop(true)) return head();
+  if (/^(vol|sub)$/.test(t.id) && stop()) return head();
   if (t.id === 'vol') setVol(+t.value);
   if (t.classList.contains('ttl')) t.style.width = (t.value.length + 1) * 0.6 + 'em';
   if (t.id === 'sub') {
@@ -5746,7 +5833,7 @@ document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
   if (+$('#view').dataset.of !== S.p && $('#view').contains(t)) return; // typed for a preset that is not the one in use any more
-  if (!/^(host|tu|tp)$/.test(t.id) && stop(t.id === 'ps')) {
+  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
     t.blur();
     if (t.id === 'ps') t.value = S.p;
     return render();

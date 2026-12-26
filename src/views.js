@@ -380,7 +380,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
 ${tunV(sec)}
 ${sec(
   'Preset ' + (S.p + 1),
@@ -409,7 +409,7 @@ ${sec(
     .join('')}</div>`,
 )}
 ${sec('Saving', 'A change is heard at once. It is written to the memory of the DSP when nothing has changed for this long, so that dragging a point does not write there dozens of times. With 0, every change is written at once, as the official plugin does. Until it is written, a change is lost if the DSP loses power.', `<div class="flds">${nf2('hold', 'Save after', S.hold, 's')}</div><div class="row" id="svr" ${uns ? '' : 'hidden'}><span class="note">There are changes not saved yet.</span><button class="b" data-a="savenow">Save now</button></div>`)}
-${sec('Pause', 'A page that nobody touches for this long lets go of the DSP, and comes back at the first touch. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
+${sec('Pause', 'A page that nobody touches for this long lets go of the DSP and only shows. Reconnect brings it back. With 0 it never does. A page that is out of sight, or on a locked phone, always lets go after about 30 seconds. A solo, or listening without EQ, keeps the page connected.', `<div class="flds">${nf2('nap', 'Pause after', S.nap, 's')}</div>`)}
 ${sec('Limits', 'The app does not go past these. They are the same on every page.', `<div class="flds">${nf2('cap', 'Loudest volume', S.cap, 'dB')}${nf2('guard', 'Lowest tweeter high-pass', S.guard, 'Hz')}</div>`)}
 ${sec(
   'Subwoofer control',
@@ -518,6 +518,22 @@ function head() {
   const ls = [so.size ? 'Solo ' + [...so].map(i => C().outs[i].name).join(', ') : '', nq.size ? 'No EQ' : ''].filter(Boolean).join(', ');
   $('#lst').textContent = ls ? ls + ' ×' : '';
   $('#lst').hidden = !ls;
+  // While nothing can be changed: say why, and grey out what does not answer. A bench that only reads says so at the top, and everything can be seen
+  {
+    const e = $('#wait'),
+      w = asleep
+        ? 'Paused, to leave the DSP free. What you see is from before.'
+        : waking && lost && !away
+          ? 'Connecting again.'
+          : live() && !dev && !gl
+            ? `Reading preset ${S.p + 1} from the DSP. The first time takes about 5 seconds.`
+            : '';
+    e.hidden = !w;
+    if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
+    e.lastChild.hidden = !asleep;
+    $('#app').classList.toggle('held', !!w);
+    $('#ps').disabled = !!w || (lost && !asleep);
+  }
   {
     const h = S.cfg.map((x, i) => `<option value="${i}"${i === S.p ? ' selected' : ''}>${i + 1}  ${esc(x.name)}</option>`).join(''),
       e = $('#ps');
@@ -541,7 +557,30 @@ function head() {
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
   }
 }
+// The back button of the browser goes back one screen of the app, and only then leaves it. On Tune, one speaker is a screen of its own
+const place = () => [S.tab, S.tab === 'tune' && S.ch >= 0 ? S.ch : -1];
+function trail() {
+  try {
+    const k = place(),
+      h = history.state?.at;
+    if (h && h[0] === k[0] && h[1] === k[1]) return;
+    // From one speaker straight to another is the same screen
+    if (!h || (h[0] === k[0] && h[1] >= 0 && k[1] >= 0)) history.replaceState({ at: k }, '');
+    else history.pushState({ at: k }, '');
+  } catch {} // some frames do not allow it
+}
+addEventListener('popstate', e => {
+  const k = e.state?.at;
+  if (!k || !V[k[0]]) return;
+  if ($('#dlg').open) $('#dlg').close();
+  S.tab = k[0];
+  if (k[0] === 'tune') S.ch = k[1];
+  save();
+  render();
+  $('#view').scrollTop = 0;
+});
 function render() {
+  trail();
   const m = $('#view'),
     t = m.scrollTop,
     e = document.activeElement,
