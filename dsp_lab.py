@@ -908,6 +908,7 @@ class Hub:
     def __init__(self, dsp, write, cap):
         self.dsp, self.write, self.cap, self.clients, self.apps, self.echo, self.notes = dsp, write, cap, set(), set(), True, {}
         self.is_open, self.gate, self.idle, self.bye, self.pages = False, None, 10, None, set()
+        self.doubt = False
         self.unsaved, self.undo, self.preset = {}, {}, None  # by address: (page, frame). See "What is still to be saved"
         self.copies, self.places, self.fill = {}, {}, None  # see "Copies of the presets"
         self.dirt, self.ondisk, self.loader = set(), None, None
@@ -969,7 +970,7 @@ class Hub:
 
     def forget(self):
         """The link with the DSP ends. What was only playing may be gone when it is back, a solo too."""
-        self.is_open, self.unsaved, self.undo, self.preset, self.target, self.seen = False, {}, {}, None, None, {}
+        self.is_open, self.unsaved, self.undo, self.preset, self.target, self.seen, self.doubt = False, {}, {}, None, None, {}, False
         self.places, self.fill = {}, None
         self.notes.pop("lis", None)
 
@@ -1169,7 +1170,7 @@ class Hub:
                 if not f[2] & 0x40 and a in self.undo and self.undo[a][1][5:] == f[5:]:
                     del self.undo[a]
         elif f[1] in (0x25, 0x12, 0x07, 0x03, 0x02):
-            self.unsaved, self.undo = {}, {}
+            self.unsaved, self.undo, self.doubt = {}, {}, False
             self.preset = f[2] & 3 if f[1] == 0x25 else self.preset
 
     async def sure(self, f):
@@ -1195,6 +1196,9 @@ class Hub:
             self.unsaved, self.undo = {}, {}
             return print("usb     %d unsaved changes lost: %s" % (len(fs), "the preset is another one now" if now else "the DSP does not answer"))
         done = []
+        if self.doubt:  # a change without an answer: it may have never got to what plays, so it is not only saved
+            fs = [seal([*f[:2], 0x80, *f[3:-1]]) for f in fs]
+        self.doubt = False
         for f in us + fs + ([seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])] if fs else []):
             if not await self.sure(f):
                 print("usb     the DSP did not accept %s" % describe(f))
@@ -1279,6 +1283,7 @@ class Hub:
             self.copies, self.fill = {}, None
             self.to_disk()
         if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
+            self.doubt = True
             return None, seal([3, 7, 2])
         self.wrote(f)
         return rep, f

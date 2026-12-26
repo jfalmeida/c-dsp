@@ -23,3 +23,7 @@ node_modules/
 backup/
 # local copy of the official program: never here
 dirac/build/
+# the ESP32: what the compilers make
+esp32/build/
+esp32/sdkconfig
+esp32/host/bridge
