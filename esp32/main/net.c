@@ -322,6 +322,7 @@ static void *run(void *x) {
                 c->ping = now + 5000;
             }
         }
+        if (p_ms() - now > 3000) for (int i = 0; i < CONNS; i++) if (C[i].st) C[i].seen = p_ms(); /* checking a password takes long: nobody else was silent, it was this */
         if (FD_ISSET(srv, &r)) {
             int fd = accept(srv, NULL, NULL), one = 1, i = 0;
             if (fd < 0) continue;

@@ -146,11 +146,20 @@ void tun_set(const char *json, int from) {
     pthread_mutex_unlock(&mu);
 }
 bool tun_pass(const char *pw) {
-    char k[65], t[330];
+    static char k[65]; /* the last one asked, in memory only: the same password is asked twice for an update, and each time takes seconds */
+    static u8 of[20];
+    char t[330], x[450];
+    u8 h[20];
     if (!S.key[0] && !S.next[0]) return true;
     trim(pw, t, sizeof t);
     if (!*t) return false;
-    hexkey(t, S.host, k);
+    p_sha1(x, snprintf(x, sizeof x, "%s\n%s", S.host, t), h);
+    if (!k[0] || memcmp(h, of, 20)) {
+        int64_t at = p_ms();
+        hexkey(t, S.host, k);
+        memcpy(of, h, 20);
+        p_log("a password took %d ms", (int)(p_ms() - at));
+    }
     return !strcmp(k, S.next[0] ? S.next : S.key);
 }
 bool tun_first(const char *host, const char *pw) {
