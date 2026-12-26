@@ -40,6 +40,8 @@ if [ -n "$host" ]; then
   kill -0 "$host" 2>/dev/null || { cat build/host.log; host=; exit 1; }
 fi
 : > build/usb.log
+# minidsp_dirac writes in the preset in use and does not change its stamp: the copies the bench keeps are not to be trusted after this
+[ -f ../copies.json ] && echo '{}' > ../copies.json
 echo "Starting minidsp_dirac. When it says it is connected to the DSP, open Dirac Live. Ctrl+C to stop."
 echo "Logs: build/program.log, build/usb.log (commands and sizes only), build/host.log"
 shift
