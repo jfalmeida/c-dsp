@@ -8,7 +8,7 @@ if(DSP_EMU)
 else()
     set(machine wifi.c usb.c)
 endif()
-idf_component_register(SRCS plat.c ${machine} hub.c net.c tunnel.c trace.c setup.c
+idf_component_register(SRCS plat.c ${machine} hub.c raw.c net.c tunnel.c trace.c setup.c
     INCLUDE_DIRS . PRIV_REQUIRES bootloader_support json usb esp_wifi esp_netif esp_event nvs_flash app_update esp-tls mbedtls esp_timer esp_driver_gpio esp_app_format esp_eth pthread)
 # The app travels inside the firmware, compressed
 idf_build_get_property(python PYTHON)

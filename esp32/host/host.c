@@ -136,6 +136,7 @@ const char *p_update_end(void) { p_log("update of %d bytes", got); return NULL; 
 int main(int n, char **a) {
     dir = a[2], page = a[3];
     net_setup = n > 4;
+    raw_port = 5335; /* 5334 is the DSP */
     trace_start();
     hub_start();
     if (!net_setup) tun_start();

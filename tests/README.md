@@ -36,8 +36,9 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_copy.py` | The copies of the presets that the bridge keeps |
 | `t_dirac.py` | The Dirac page: sessions, filters, measurements from a project |
 | `t_drop.py` | Lists that stay open while the DSP is polled |
-| `t_emu.py` | The real firmware of the ESP32 in the emulator: start, power cuts, updates and the return to the version before. About eight minutes |
+| `t_emu.py` | The real firmware of the ESP32 in the emulator: start, power cuts, updates and the return to the version before. About ten minutes |
 | `t_esp.py` | The bridge of the ESP32, built for this computer, against the app: 400 random messages compared with `dsp_lab.py`, power cuts, a DSP that goes away, rubbish |
+| `t_raw_esp.py` | Dirac mode of the same bridge: the DSP given to a computer and taken back, with what can go wrong |
 | `t_esp_online.py` | The same bridge with the online access, server included |
 | `t_fast.py` | How fast a second page follows a change (read) |
 | `t_hold.py` | Saving with a delay (read) |

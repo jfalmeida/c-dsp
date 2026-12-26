@@ -43,6 +43,9 @@ static int64_t step;
 static int64_t keep;         /* when the notes that changed are to be kept */
 static uint16_t changed;
 static volatile bool stop, stopped;
+static int dm;               /* Dirac mode, as the pages know it: raw_state() */
+static int64_t want;         /* a page asked for it: it starts when what was asked before is done, or at this time */
+static bool noise;           /* the test signal of Dirac may have been left playing */
 
 static u8 *seal(u8 *f) {
     u8 s = 0;
@@ -127,8 +130,9 @@ static void copy_to(const Page *but, const Buf *b) { /* what was written, with F
     }
 }
 static void there(Page *p, bool on) {
+    static const char *const D[] = {"", "start", "on", "end"};
     char s[80];
-    int n = snprintf(s, sizeof s, "\xfb{\"dsp\": %s, \"ro\": false, \"dirac\": \"\"}", on ? "true" : "false");
+    int n = snprintf(s, sizeof s, "\xfb{\"dsp\": %s, \"ro\": false, \"dirac\": \"%s\"}", on ? "true" : "false", D[dm]);
     say(p, (u8 *)s, n);
     p->told = true;
 }
@@ -589,6 +593,36 @@ static void lost(void) {
     retry = p_ms() + 1000;
     for (Page *p = pages; p; p = p->next) p->ready = false, p->sec = 0, there(p, false);
 }
+/* Dirac mode: something to tell the user, to one page or to all */
+static void said(Page *to, const char *code, const char *why) {
+    char s[160];
+    int n = snprintf(s, sizeof s, "\xfb{\"said\": \"%s\", \"why\": \"%s\"}", code, why);
+    for (Page *p = pages; p; p = p->next) if (!to || p == to) say(p, (u8 *)s, n);
+}
+static void leave(void) { for (Page *p = pages; p; p = p->next) p->ready = false, p->sec = 0, there(p, false); }
+static void give(void) { /* the DSP goes to the computer. Dirac writes in the presets without changing their stamps: no copy is good after it */
+    want = 0;
+    if (!open_) return said(NULL, "fail", "The DSP is not connected.");
+    save_pending(true);
+    if (!open_) return;
+    p_usb_close();
+    ended();
+    drop_all();
+    noise = true;
+    dm = 1;
+    leave();
+    raw_start();
+}
+static void follow(void) {
+    int s = raw_state();
+    if (s == dm) return;
+    dm = s;
+    if (dm) return leave();
+    const char *why, *code = raw_said(&why);
+    leave();
+    if (*code) said(NULL, code, why);
+    retry = 0;
+}
 static void welcome(Page *p) {
     u8 r[64], w[64];
     p->sec = 0;
@@ -605,7 +639,12 @@ static void work(Page *p, Msg *m) {
     const u8 *d = m->d, *f;
     if (d[0] == 0xFB) { /* the same with the DSP away */
         char *s = strndup((char *)d + 1, m->n - 1);
-        if (s && !p->online) tun_set(s, p->id);
+        cJSON *j = s ? cJSON_Parse(s) : NULL, *k = cJSON_GetObjectItem(j, "dirac");
+        if (k) { /* from any page: the ones on the internet had to know the password */
+            if (!cJSON_IsTrue(k)) { want = 0; if (dm) raw_stop(); }
+            else if (!dm && !want) want = p_ms() + 3000;
+        } else if (s && !p->online) tun_set(s, p->id);
+        cJSON_Delete(j);
         free(s);
     } else if (!open_ || !p->ready) return; /* asked before the DSP was there: too old to be of use */
     else if (d[0] == 0xFC) { if (m->n > 3) parcel(p, d, m->n); }
@@ -626,6 +665,8 @@ static void *run(void *x) {
         if (stop) {
             if (open_) save_pending(true);
             if (open_) p_usb_close();
+            if (dm) raw_stop();
+            while (raw_state()) { p_alive(); usleep(50000); }
             keep_notes();
             stopped = true;
             return x;
@@ -652,7 +693,8 @@ static void *run(void *x) {
                 free(q);
             } else e = &(*e)->next;
             if (target >= 0 && step < at) at = step;
-            if (pages && !open_ && retry < at) at = retry;
+            if (dm || want) at = now + (dm ? 200 : 0);
+            else if (pages && !open_ && retry < at) at = retry;
             bool fresh = false;
             for (p = pages; p; p = p->next) fresh |= (open_ && !p->ready) || !p->told;
             if (!fresh && at > now) {
@@ -667,11 +709,14 @@ static void *run(void *x) {
         pthread_mutex_unlock(&mu);
         if (m) { work(p, m); free(m); }
         now = p_ms();
+        if (want && (!m || now >= want)) give();
+        if (dm) follow();
         if (some) bye = 0;
         else if (open_ && !bye) bye = now + IDLE;
-        if (some && !open_ && now >= retry) {
+        if (some && !open_ && !dm && now >= retry) {
             open_ = p_usb_open();
             if (open_) p_log("the DSP is there");
+            if (open_ && noise) { u8 r[64]; if (sure(F(3, 0x45, 0x1C), r) >= 0) noise = false; }
             retry = p_ms() + 1000;
         }
         for (p = pages; p; p = p->next) if (!p->gone) {

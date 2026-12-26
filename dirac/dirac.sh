@@ -2,8 +2,8 @@
 # Runs the official minidsp_dirac with its USB going through usbnet.
 #   ./dirac.sh fake       simulated DSP: shows that the program loads the piece and talks through it. Dirac Live will not accept it
 #   ./dirac.sh usb        the DSP on the USB of this Mac, through usbnet and usbhost. Close the plugin and dsp_lab.py first
-#   ./dirac.sh ADDRESS    the DSP behind an ESP32 at that address
-#   ./dirac.sh usb open   also opens Dirac Live, and ends when it is closed. This is what the button in the app does
+#   ./dirac.sh ADDRESS    the DSP behind an ESP32 at that address: press "Measure with Dirac Live" in the app, before or after
+#   ./dirac.sh usb open   also opens Dirac Live, and ends when it is closed. This is what the button in the app does. ADDRESS open does it too
 # Works on a copy, in build/. The copy is signed again on this Mac, because the original does not let anything be loaded into it. The plugin in
 # Applications is not changed. PLUGIN=path/to/C-DSP-8x12-DL.app if it is not in Applications.
 set -u
@@ -35,7 +35,18 @@ to=127.0.0.1:5334
 case $mode in
   fake) python3 -u fakehost.py > build/host.log 2>&1 & host=$! ;;
   usb) ./build/usbhost > build/host.log 2>&1 & host=$! ;;
-  *) to=$mode ;;
+  *)
+    to=$mode
+    ip=${to%:*} port=5334
+    [ "$ip" != "$to" ] && port=${to##*:}
+    said=
+    for _ in $(seq 150); do
+      nc -z -w 2 "$ip" "$port" >/dev/null 2>&1 && break
+      [ -z "$said" ] && { said=1; echo "Waiting for $ip. In the app: Dirac, Measure with Dirac Live."; }
+      sleep 2
+    done
+    nc -z -w 2 "$ip" "$port" >/dev/null 2>&1 || { echo "Nothing answers at $ip, port $port. Check the network and the address (Setup, This device)."; exit 1; }
+    ;;
 esac
 if [ -n "$host" ]; then
   sleep 1
@@ -61,10 +72,12 @@ if [ -n "$show" ]; then
   if grep -q "Started upnp" build/program.log; then
     live=${DIRACLIVE:-/Applications/Dirac/Live/DiracLive.app}
     open "$live" || echo "Dirac Live was not found. Open it by hand."
-    seen= away=0
+    seen= away=0 cut=0
     while kill -0 "$main" 2>/dev/null; do
       if pgrep -x DiracLive >/dev/null; then seen=1; away=0; elif [ -n "$seen" ]; then away=$((away + 1)); fi
       [ "$away" -ge 3 ] && { echo "Dirac Live was closed."; break; }
+      if grep "^usbnet: " build/program.log | tail -1 | grep -q "the link to the DSP closed"; then cut=$((cut + 1)); else cut=0; fi
+      [ "$cut" -ge 15 ] && { echo "The app took the DSP back. Close Dirac Live."; break; }
       sleep 1
     done
   fi

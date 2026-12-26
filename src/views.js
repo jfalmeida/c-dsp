@@ -235,7 +235,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
           .join(' + '),
       ln = (w, d) => `<svg viewBox="0 0 44 10" aria-hidden="true"><path d="M1 5H43" stroke-width="${w}"${d ? ' stroke-dasharray="6 5"' : ''}/></svg>`;
     const st = dm
-      ? { start: 'Dirac Live opens on the computer in a moment.', on: 'Measure and export in Dirac Live, on the computer. When you finish, close it or press Stop, and the new filter is read from the DSP.' }[dm] || 'Dirac Live is stopping.'
+      ? { start: fw ? 'Dirac Live opens when the computer connects.' : 'Dirac Live opens on the computer in a moment.', on: 'Measure and export in Dirac Live, on the computer. When you finish, close it or press Stop, and the new filter is read from the DSP.' }[dm] || 'Dirac Live is stopping.'
       : !L
         ? 'Connect the DSP to see the filter of this preset.'
         : !dsN[S.p]
@@ -507,7 +507,7 @@ function head() {
   {
     const e = $('#wait'),
       w = dm
-        ? { start: 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
+        ? { start: fw ? `Waiting for the computer. In the dirac folder, run: ./dirac.sh ${fw.ip} open` : 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
         : asleep
           ? 'Paused, to leave the DSP free. What you see is from before.'
           : waking && lost && !away

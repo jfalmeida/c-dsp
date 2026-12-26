@@ -124,6 +124,7 @@ static void choose(Conn *c, const char *body, int n, bool ask) {
                *h = cJSON_GetStringValue(cJSON_GetObjectItem(j, "host")), *w = cJSON_GetStringValue(cJSON_GetObjectItem(j, "pw")), *bad = NULL;
     if (!s || !*s || strlen(s) > 32) bad = "Choose a network.";
     else if (p && *p && (strlen(p) < 8 || strlen(p) > 63)) bad = "The password of a network has 8 to 63 characters.";
+    else if (raw_state()) bad = "Dirac Live is using the DSP. Stop it first.";
     else if (ask && !tun_pass(w ? w : "")) bad = "That is not the password of the online access.";
     else if (!ask && h && *h && !tun_first(h, w ? w : "")) bad = "The online access needs the address of the server and a password of at least 10 characters.";
     else bad = p_wifi(s, p ? p : "");
@@ -169,6 +170,7 @@ static void request(Conn *c, char *h, int hn) { /* h ends in 0; what came after 
         }
         u[k] = 0;
         if (!tun_pass(u)) return text(c, "403 Forbidden", "That is not the password of the online access.");
+        if (raw_state()) return text(c, "409 Conflict", "Dirac Live is using the DSP. Stop it first.");
         if (len < 1000) return text(c, "400 Bad Request", "This is not a firmware file.");
         c->st = UPDATE, c->left = len, c->first = true;
         return;

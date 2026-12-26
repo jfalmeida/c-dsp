@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define WS_MAX 60000 /* the longest message of a page */
 
 typedef uint8_t u8;
@@ -18,6 +18,13 @@ Page *hub_come(bool online, int id);               /* a page opened: id says whi
 void hub_msg(Page *p, const u8 *d, int n);         /* it said something */
 void hub_stop(void);                               /* before starting again: saves what is waiting and lets go of the DSP */
 void hub_gone(Page *p);                            /* it closed. What it had asked is done first. p is not to be used any more */
+
+/* ---- raw.c: Dirac mode. While raw_state() is not 0, the USB is of raw.c */
+extern int raw_port;
+void raw_start(void);
+void raw_stop(void);                               /* waits for the end of an export */
+int raw_state(void);                               /* 0: off, 1: waiting for the computer, 2: it has the DSP, 3: ending */
+const char *raw_said(const char **why);            /* how it ended: "" if well */
 
 /* ---- trace.c: what happened, to find faults. The frames only go to a ring in memory, lost with the power: writing them would wear out the flash.
    In the flash there are only the last errors, each new one written once and few in an hour. Never a password or a key */

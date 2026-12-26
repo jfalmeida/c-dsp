@@ -1,6 +1,6 @@
 # The ESP32 in the car
 
-An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without Dirac mode and without the official plugin.
+An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
 **State, December 2026: not tried on a real board yet.** The code was tested on a computer (the same app, the simulated DSP) and in the emulator of the ESP32-S3. The USB, the Wi-Fi and the true times are still to be seen on the board.
 
@@ -46,6 +46,18 @@ Setup, This device, Update, on the local network: choose `dsp-control.bin`. It a
 
 The version before stays in the flash. The new one is taken as good after one minute on the network. If the power goes before that, or it does not get to the network in five minutes, the one before comes back. Another update has to wait for that minute.
 
+## Dirac Live
+
+For a Mac with the official plugin and Dirac Live, on the same network as the device. The programs of miniDSP and Dirac run there, with their own licence; only the USB cable is replaced by the network.
+
+1. In the app: Dirac, **Measure with Dirac Live**. What was waiting is saved, and the DSP is given away. The pages only show.
+2. On the Mac: `cd dirac && ./dirac.sh ADDRESS open`, with the local address of the device (Setup, This device). It can be started first: it waits for the button.
+3. Measure and export. To end, close Dirac Live or press Stop in the app, which waits for an export to finish.
+
+TCP port 5334 is only open in this mode, and takes one computer. It has no password: whoever is on that network could take the DSP during it. It closes if no computer comes in five minutes, or 10 seconds after the last one left. Commands `11` and `24`, which can leave the DSP without a program, are refused and end the mode. Everything else passes as it is. The device takes no update and no change of network meanwhile.
+
+If the hotspot does not let two devices see each other, this cannot work there. Not tried on a real board yet.
+
 ## The log
 
 `/log` on the local address: the last errors, which stay without power, and the last messages with the DSP since it started, which do not. The messages with the DSP are never written to the flash. No password or key goes there.
@@ -55,6 +67,7 @@ The version before stays in the flash. The new one is taken as good after one mi
 | File | What |
 |---|---|
 | `main/hub.c` | Owns the DSP: pages, copies, saving, volume, notes, what to do after a power cut |
+| `main/raw.c` | Dirac mode |
 | `main/net.c`, `main/setup.c` | The pages: HTTP, WebSocket, the first set-up |
 | `main/tunnel.c` | Online access |
 | `main/trace.c` | The log |

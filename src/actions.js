@@ -241,7 +241,7 @@ const A = {
     const o = risky(C());
     ask(
       'Measure with Dirac Live?',
-      `Dirac Live opens on the computer and gets the DSP. Until you close it or press Stop, this app only shows. Preset ${S.p + 1} is in use now. The test signal does not follow the volume limit of this app, so start low.${o ? ` Check ${o.name} first. ${why(o)}` : ''}`,
+      `${fw ? `The computer has to be on the network ${fw.ssid}. After Start, run there, in the dirac folder: ./dirac.sh ${fw.ip} open. Dirac Live then` : 'Dirac Live opens on the computer and'} gets the DSP. Until you close it or press Stop, this app only shows. Preset ${S.p + 1} is in use now. The test signal does not follow the volume limit of this app, so start low.${o ? ` Check ${o.name} first. ${why(o)}` : ''}`,
       'Start',
       () => {
         if (dev && fla) {

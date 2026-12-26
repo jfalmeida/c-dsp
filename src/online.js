@@ -31,10 +31,11 @@ function tunned(u) {
         fake: 'Dirac Live needs the real DSP. This one is simulated.',
         ro: 'This bench only reads. Start it with --write.',
         plugin: 'The official plugin is connected. Close it first.',
+        over: `Dirac Live ended: ${m.why}.`,
         cut: 'Dirac Live ended while it was writing. The last filter may be incomplete: export it again.',
       }[m.said] || 'Dirac Live did not start. ' + (m.why || '');
     toast(t);
-    if (m.said === 'cut' || m.said === 'fail') dmE = t;
+    if (['cut', 'fail', 'over'].includes(m.said)) dmE = t;
     return S.tab === 'dirac' ? softR() : 0;
   }
   if (m.fw) fw = m;

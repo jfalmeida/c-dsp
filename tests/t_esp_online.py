@@ -18,7 +18,7 @@ async def main():
             b = await p.chromium.launch(); T = lambda g, x: g.evaluate('x=>__t(x)', x); st = lambda g: g.evaluate("document.querySelector('#st')?.textContent||''"); live = lambda g, t=25: until(lambda: g.evaluate("(document.querySelector('#st')?.textContent||'').startsWith('Live')"), t)
             async def new(u): g = await (await b.new_context(viewport={'width': 1200, 'height': 800})).new_page(); await g.goto(u); return g
             async def sign(g, pw): await g.wait_for_url('**/signin*'); await g.fill('#pw', pw); await g.click('#in button')
-            A = await new('http://localhost:%d/' % E.PORT); ok('local page live', await live(A)); ok('  it shows the version', await T(A, "tn.fw") == '0.1.0')
+            A = await new('http://localhost:%d/' % E.PORT); ok('local page live', await live(A)); ok('  it shows the version', await T(A, "tn.fw") == '0.2.0')
             async def put(host, pw): await T(A, "(tunTx({on:true,url:%s,pw:%s}),1)" % (json.dumps(host), json.dumps(pw)))
             await put(S, 'short'); ok('a short password is refused', await until(lambda: T(A, "tnE==='short'"))); await put('not an address', 'long enough yes'); ok('and a bad address', await until(lambda: T(A, "tnE==='url'")))
             await put('https://%s/' % S, ' correct horse '); ok('goes online', await until(lambda: T(A, "tn.st==='on'"), 20), await T(A, 'tn.st')); x = b''.join(open(os.path.join(E.K, f), 'rb').read() for f in os.listdir(E.K)); ok('  the password is not kept', b'horse' not in x)
