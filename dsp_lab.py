@@ -487,6 +487,8 @@ class Real:
 
     def __init__(self, path=None):
         self.path, self.fut, self.cmd, self.proc, self.late = path, None, b"", None, False
+        self.w = self.task = None
+        self.quit = False  # this program is ending: do not go on looking for the DSP
         self.lock = asyncio.Lock()
         self.learned = {}
 
@@ -507,7 +509,9 @@ class Real:
         """Start the program that holds the USB and wait for it to have the DSP. Gives up after a minute; the next page tries again."""
         self.hub, why = hub, ""
         print("Connecting to the DSP. If it takes long, check the USB cable, the power, and whether the official plugin or Dirac is open.")
-        for _ in range(60):
+        end = time.time() + 60
+        while time.time() < end and not self.quit:
+            self.w = None
             if not self.proc or self.proc.poll() is not None:
                 self.proc = subprocess.Popen([self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TERM="xterm"),
                                              start_new_session=True)  # Ctrl+C is for us: there may be something to save before it goes
@@ -516,12 +520,13 @@ class Real:
                 x = await asyncio.wait_for(self.greet(), 5)
                 if not x:
                     break
-                self.w.close()
                 if x != why:
                     print("usb     " + x)
                 why = x
             except (OSError, EOFError, asyncio.TimeoutError):
                 pass
+            if self.w:  # one left open would be served later, and hold the place of the next
+                self.w.close()
             await asyncio.sleep(1)
         else:
             self.stop()
@@ -537,8 +542,10 @@ class Real:
 
     async def close(self):
         """Let go of the USB: first our side of the TCP link, so that the port is free at once for the next time, then the program."""
-        self.task.cancel()
-        self.w.close()
+        if self.task:
+            self.task.cancel()
+        if self.w:
+            self.w.close()
         await asyncio.sleep(0.3)
         self.stop()
 
@@ -601,7 +608,7 @@ class Real:
             return x
 
     async def send(self, f, limit):
-        if self.w.is_closing():
+        if self.w.is_closing() or len(f) > 64:
             return None
         self.fut, self.cmd = asyncio.get_running_loop().create_future(), f
         self.put(f)
@@ -722,6 +729,7 @@ class Dirac:
             return "", ""
         self.proc = q = await asyncio.create_subprocess_exec(*DIRAC, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         begun, last = time.time(), []
+        self.at = self.wrote_at = 0
 
         async def read():
             while True:
@@ -739,6 +747,7 @@ class Dirac:
         try:
             while not reader.done():
                 await asyncio.wait([reader], timeout=0.25)
+                self.wrote(begun)
                 if self.asked and time.time() - self.wrote(begun) > self.SETTLE:
                     return "", ""  # Stop, and nothing is being written
                 if self.state == "start" and time.time() - begun > 60:
@@ -750,17 +759,22 @@ class Dirac:
             reader.cancel()
 
     def wrote(self, begun):
-        """When the official program last wrote something in the DSP. The log has the time, the command and the size of each report."""
+        """When the official program last wrote something in the DSP. The log has the time, the command and the size of each report. It is read on
+        from where it was left: an export is followed by many readings."""
         try:
             with open(self.USB, "rb") as f:
-                f.seek(max(0, os.path.getsize(self.USB) - 6000))
-                for x in reversed(f.read().decode("ascii", "replace").splitlines()):
-                    m = re.fullmatch(r"([\d.]+) -> command (\w\w), \d+ bytes", x)
-                    if m and int(m[2], 16) not in self.READS:
-                        return max(float(m[1]), 0) if float(m[1]) > begun else 0
+                if os.path.getsize(self.USB) < self.at:
+                    self.at = 0  # a new log
+                f.seek(self.at)
+                x = f.read()
         except OSError:
-            pass
-        return 0
+            return self.wrote_at
+        x = x[:x.rfind(b"\n") + 1]
+        self.at += len(x)
+        for m in re.finditer(r"(?m)^([\d.]+) -> command (\w\w), \d+ bytes$", x.decode("ascii", "replace")):
+            if int(m[2], 16) not in self.READS and float(m[1]) > begun:
+                self.wrote_at = float(m[1])
+        return self.wrote_at
 
     async def kill(self):
         """The whole group: the script, the official program and what holds the USB."""
@@ -777,14 +791,22 @@ class Dirac:
                 break
             except asyncio.TimeoutError:
                 pass
+        await asyncio.sleep(0.5)
+        try:
+            os.killpg(q.pid, signal.SIGKILL)  # one that did not listen, after the script went
+        except (ProcessLookupError, PermissionError):
+            pass
         await asyncio.sleep(0.5)  # the system takes a moment to give the USB back
 
     async def hush(self):
         """If it was stopped in the middle of a measurement, the DSP may still be playing the test noise. This is what the official program sends to end it."""
-        if self.noise:
-            self.noise = False
-            f = seal([3, 0x45, 0x1C])
-            self.hub.note("bridge", f, await self.hub.dsp.request(f), "ends the test signal of Dirac")
+        f = seal([3, 0x45, 0x1C])
+        for _ in range(3 if self.noise else 0):
+            rep = await self.hub.dsp.request(f)
+            self.hub.note("bridge", f, rep, "ends the test signal of Dirac")
+            if rep:
+                self.noise = False
+                return
 
 
 # ---------- A page, on the local network or through the server ----------
@@ -1901,6 +1923,7 @@ async def main(o):
         await asyncio.Event().wait()
     finally:
         web.close()
+        dsp.quit = True
         if hub.dirac.job and not hub.dirac.job.done():
             hub.dirac.asked = True
             await asyncio.wait([hub.dirac.job], timeout=20)

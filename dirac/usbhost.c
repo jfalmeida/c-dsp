@@ -16,7 +16,19 @@
 static int c = -1;
 static IOHIDDeviceRef dev;
 static CFRunLoopRef loop;
+static volatile int over;                  /* said before the loop runs, a stop would be lost */
 
+static void stop(void) {
+    over = 1;
+    CFRunLoopStop(loop);
+}
+/* Whoever started this may die without a word. The DSP must not stay taken */
+static void *orphan(void *x) {
+    pid_t p = getppid();
+    while (getppid() == p) sleep(1);
+    _exit(0);
+    return x;
+}
 static int all(void *p, size_t n, int out) {
     for (char *x = p; n;) {
         ssize_t k = out ? send(c, x, n, 0) : recv(c, x, n, 0);
@@ -30,12 +42,12 @@ static void came(void *x, IOReturn r, void *s, IOHIDReportType t, uint32_t id, u
     (void)x, (void)r, (void)s, (void)t, (void)id;
     uint8_t d[64] = {0};
     memcpy(d, p, (size_t)(n < 64 ? n : 64));
-    if (all(d, 64, 1)) CFRunLoopStop(loop);
+    if (all(d, 64, 1)) stop();
 }
 static void left(void *x, IOReturn r, void *s) {
     (void)x, (void)r, (void)s;
     printf("usbhost: the DSP was unplugged\n");
-    CFRunLoopStop(loop);
+    stop();
 }
 static void *from_net(void *x) {
     uint8_t d[64];
@@ -43,7 +55,7 @@ static void *from_net(void *x) {
         IOReturn r = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0, d, 64);
         if (r) { printf("usbhost: the DSP did not take a report (%08x)\n", r); break; }
     }
-    CFRunLoopStop(loop);
+    stop();
     return x;
 }
 static const char *serve(void) {
@@ -70,6 +82,7 @@ static const char *serve(void) {
     }
     if (!bad) {
         loop = CFRunLoopGetCurrent();
+        over = 0;
         IOHIDDeviceRegisterInputReportCallback(dev, in, 64, came, NULL);
         IOHIDDeviceRegisterRemovalCallback(dev, left, NULL);
         IOHIDDeviceScheduleWithRunLoop(dev, loop, kCFRunLoopDefaultMode);
@@ -77,7 +90,7 @@ static const char *serve(void) {
         all("OK\n", 3, 1);
         printf("usbhost: in use\n");
         pthread_create(&t, NULL, from_net, NULL);
-        CFRunLoopRun();
+        while (!over) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false);
         shutdown(c, SHUT_RDWR);
         pthread_join(t, NULL);
         IOHIDDeviceUnscheduleFromRunLoop(dev, loop, kCFRunLoopDefaultMode);
@@ -95,6 +108,8 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     if (bind(s, (void *)&a, sizeof a) || listen(s, 1)) { perror("usbhost: port 5334"); return 1; }
+    pthread_t o;
+    pthread_create(&o, NULL, orphan, NULL);
     printf("usbhost: waiting on 127.0.0.1:5334\n");
     while ((c = accept(s, NULL, NULL)) >= 0) {
         char h[12] = {0};
