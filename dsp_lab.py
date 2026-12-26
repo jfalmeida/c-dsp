@@ -1221,14 +1221,14 @@ class Hub:
     async def one(self, who, f, page=None):
         """One frame, with the turn already taken. Returns what the DSP said, and the frame if it was a write that got there."""
         extra = ""
+        if self.ro() and is_write(f):
+            self.note(who, f, None, "STOPPED: read only, run with --write")
+            return b"\x01", None
         if who != "plugin":
             if not allowed(f):
                 self.note(who, f, None, "STOPPED: the app does not use this command")
                 return None, None
             if isinstance(self.dsp, Real) and is_write(f):
-                if not self.write:
-                    self.note(who, f, None, "STOPPED: read only, run with --write")
-                    return b"\x01", None
                 if f[1] == 0x42 and f[2] < -2 * self.limit():
                     f, extra = seal([*f[:2], int(-2 * self.limit()), *f[3:-1]]), "volume limited to %g dB" % self.limit()
             if f[1] == 0x42 and f[2] == 0xFF and f[0] > 3:  # only the subwoofer: the volume stays what it is now, not what the page thinks it is
@@ -1903,7 +1903,7 @@ async def main(o):
     hub.idle, hub.projects = o.idle, projects
     hub.tunnel.start()
     ip, tcp = lan_ip(), None
-    host = (ip if real else "127.0.0.1")
+    host = (ip if real and o.lan else None if real else "127.0.0.1")  # what the plugin sends is not limited: with the real DSP, only if asked to open to the network
     if host:
         try:
             tcp = await asyncio.start_server(hub.plugin, host, o.tcp)
@@ -1913,7 +1913,7 @@ async def main(o):
     url = "http://localhost:%d" % o.port
     print("\n%s\n  App:     %s" % (dsp.title + (", with writing" if real and o.write else ", read only for the app" if real else ""), url)
           + ("\n  On a phone or in the car: http://%s:%d" % (ip, o.port) if o.lan and ip else "\n  On a phone or in the car: only with --lan (now only this computer opens the app)" if not o.lan else "\n  No network: connect this computer to the Wi-Fi or the hotspot"))
-    print("  Plugin:  " + ("type %s in the IP field and connect" % ip if real and tcp else "press Connect, without touching the IP field" if tcp else "not available, this computer is not on any network"))
+    print("  Plugin:  " + ("type %s in the IP field and connect" % ip if real and tcp else "press Connect, without touching the IP field" if tcp else "only with --lan" if real and not o.lan else "not available, this computer is not on any network"))
     print("  USB:     on with the first page, off %g s after the last one" % o.idle)
     print("  Online:  " + ("https://" + hub.tunnel.host if hub.tunnel.on else "off (in the app: Setup, Online access)"))
     print("  Log:     %s\n" % hub.path)

@@ -39,12 +39,15 @@ async def main():
       if not x:break
       fs,bad,_=split_frames(x);assert len(fs)==1 and not bad,(len(fs),x.hex());got.append(fs[0]);y=await d.request(fs[0]);w.write(y[:max(1,y[0])] if y else b'\1');await w.drain()
   srv=await asyncio.start_server(helper,'127.0.0.1',5333)
-  for a in((),('--write',)):
+  for a in((),('--write','--lan')):
     got.clear();p=await asyncio.to_thread(subprocess.Popen,[sys.executable,'-u','dsp_lab.py','real','--no-browser','--helper','/bin/true',*a],stdout=open('tests/out/out.txt','w'),stderr=subprocess.STDOUT)
     await asyncio.sleep(2.5);await app(True)
     from dsp_lab import is_write,lan_ip
     ip=lan_ip();
-    if ip:print('  plugin through LAN ip',await asyncio.to_thread(lambda:ask(cn(ip),5,0xff,0xa1,1)))
+    if ip and not a:
+      try:cn(ip);print('DIFF the port of the plugin is open to the network without --lan')
+      except OSError:print('  no port for the plugin without --lan')
+    elif ip:print('  plugin through LAN ip',await asyncio.to_thread(lambda:ask(cn(ip),5,0xff,0xa1,1)))
     print(a,'reached the DSP: reads',sum(not is_write(f) for f in got),'writes',sum(is_write(f) for f in got),'loudest',min([f[2] for f in got if f[1]==0x42],default=None));p.send_signal(2);await asyncio.sleep(1)
     print('\n'.join(open('tests/out/out.txt').read().splitlines()[:16]))
   print(open('learned.json').read()[:200])
