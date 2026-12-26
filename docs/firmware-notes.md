@@ -1,6 +1,6 @@
 # Notes on the firmware of the C-DSP 8x12 DL (v2.11, main board)
 
-Static analysis of `upgrade2.hex` (PIC32), December 2026. **Nothing here has been tested on a real DSP.** Licensing, activation and the inside of the Dirac engine are left out on purpose: the app does not touch them.
+Static analysis of `upgrade2.hex` (PIC32), December 2026. What has been checked on a real DSP is in `usb-protocol.md`; the rest has not. Licensing, activation and the inside of the Dirac engine are left out on purpose: the app does not touch them.
 
 ## In short
 1. The main board firmware does no audio. It looks after USB, flash, the wired knob and IR. The sound is made by another chip, a SHARC.

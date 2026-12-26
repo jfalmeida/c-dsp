@@ -9,7 +9,7 @@ This is a personal project. It is not made or supported by miniDSP.
 December 2026:
 
 - The app works against a simulated DSP (`dsp_lab.py`), with several pages open at once.
-- **Nothing has been tested on a real C-DSP yet.** The protocol comes from reading the official plugin (v1.14) and the firmware (2.11).
+- On a real C-DSP (firmware 2.11, on the bench, through a Mac) it reads the presets, changes preset and writes a whole tuning, which reads back equal. Playing without saving, volume, mute and Dirac on/off are still to be tested there. The protocol comes from reading the official plugin (v1.14) and the firmware.
 - Online access, for a car whose browser refuses local addresses, works on Cloudflare with the simulated DSP. It has not been tried in the car yet.
 - The ESP32 firmware that will sit between the browser and the USB port of the DSP is not written.
 
@@ -32,6 +32,7 @@ December 2026:
 python3 dsp_lab.py          # fake DSP, opens http://localhost:8080
 python3 dsp_lab.py --lan    # same, and other devices on the network can open it
 python3 dsp_lab.py real     # real DSP over USB, read only (macOS, official plugin installed and closed)
+python3 dsp_lab.py backup   # copies the four presets of the real DSP to backup/ (not the Dirac filters)
 python3 dsp_lab.py real --write
 ```
 
