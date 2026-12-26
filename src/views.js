@@ -512,7 +512,7 @@ function head() {
           : waking && lost && !away
             ? 'Connecting again.'
             : live() && !dev && !gl
-              ? `Reading preset ${S.p + 1} from the DSP. The first time takes about 5 seconds.`
+              ? `Reading preset ${S.p + 1} from the DSP.`
               : '';
     e.hidden = !w;
     if (e.firstChild.textContent !== w) e.firstChild.textContent = w;

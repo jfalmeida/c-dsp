@@ -838,9 +838,9 @@ document.addEventListener(
   { passive: false },
 );
 document.addEventListener('keydown', e => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.spk')) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('g.spk')) {
     e.preventDefault();
-    return A.ch(e.target.closest('.spk').dataset);
+    return A.ch(e.target.closest('g.spk').dataset);
   }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'hv') {
     e.preventDefault();

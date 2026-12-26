@@ -38,7 +38,7 @@ python3 dsp_lab.py backup   # copies the four presets of the real DSP to backup/
 python3 dsp_lab.py real --write
 ```
 
-`real` uses the USB helper that ships inside the official plugin. With `--write`, the bridge holds the volume to the limit set in the app (Setup, Limits; -10 dB until somebody changes it), and `--cap` can make it lower. Make the first writes with the amplifiers off.
+`real` talks to the DSP through `dirac/usbhost`, which it builds the first time (it needs Apple's command line tools: `xcode-select --install`). `--helper` goes through the helper that ships inside the official plugin instead: slower, and without the Dirac filters. With `--write`, the bridge holds the volume to the limit set in the app (Setup, Limits; -10 dB until somebody changes it), and `--cap` can make it lower. Make the first writes with the amplifiers off.
 
 The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a configuration saved by the official plugin with nothing changed. The file is not in this repository. Without it the fake DSP starts empty, and the app shows `Go live` instead of reading a preset.
 
@@ -50,7 +50,7 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
 - "Measure with Dirac Live", on the Dirac page, gives the DSP to the official Dirac programs on the Mac (`dirac/`) and takes it back when they end. It needs the official plugin, Dirac Live, a valid licence and the command line tools of Apple. Nothing of the licence or of Dirac is changed.
-- The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. Reading the filter needs the whole 64-byte reports of the DSP: the official helper used by `dsp_lab.py real` cuts the answer it depends on.
+- The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. With the filter come the gain and the delay the calibration gave to each channel.
 - The measurement is not in the DSP. The bench looks for it in the Dirac Live projects of the computer (`--dirac`, default `~/Dirac/projects`, read only), or a `.liveproject` is opened by hand. Only the averages are kept, and the open pages share them.
 - The bench opens the USB link with the first page and closes it 10 seconds after the last one (`--idle`), saving first what was still to be saved. The ESP32 has to do the same: the DSP firmware can hang if the link is up and nobody reads it.
 

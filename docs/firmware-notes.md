@@ -80,7 +80,7 @@ Other meters: inputs 680 to 687, outputs 700 to 711, in and out of Dirac 1960 to
 
 ## What the app shows of Dirac Live
 Read only. The Dirac page fills itself, per preset.
-- **Filter:** read from the DSP. `03 39 [channel]` gives the number of FIR coefficients (bytes 2 and 3), their address (4 and 5), the number of biquads (6 and 7) and their address (8 and 9), high byte first. `04 38 [address]` gives the place in the flash (bytes 4 to 6), and `06 3D [place, 3 bytes] [n]` the data, float32, low byte first. The official helper on port 5333 cuts the answer to `39` at 4 bytes, so **this does not work with `dsp_lab.py real`**: it needs somebody who reads the whole 64 bytes, such as the ESP32.
+- **Filter:** read from the DSP. `03 39 [channel]` gives the number of FIR coefficients (bytes 2 and 3), their address (4 and 5), the number of biquads (6 and 7) and their address (8 and 9), high byte first. `04 38 [address]` gives the place in the flash (bytes 4 to 6), and `06 3D [place, 3 bytes] [n]` the data, float32, low byte first. The official helper on port 5333 cuts the answer to `39` at 4 bytes, so this does not work with `--helper`: it needs somebody who reads the whole 64 bytes, such as `dirac/usbhost` or the ESP32.
 - **Session name and date:** `05 05 [address] [n]`, slots at `F000`, `F200`, `F400` and `F600` (seen on a real DSP). The first byte is the format: `00` or `FF` is an empty slot.
 - **Measured:** not in the DSP. It is in the Dirac Live project of the computer (`~/Dirac/projects`). `dsp_lab.py` looks for the project by the name of the session, then by the date. Only the average of each channel is kept, 121 points.
 - **Expected result:** measured plus filter, worked out in the app. It is not the prediction Dirac Live shows.

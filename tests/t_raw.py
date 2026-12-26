@@ -46,6 +46,7 @@ async def main():
             await T("A.go({k:'tab',v:'dirac'}),1"); await g.wait_for_function("__t('!!dflP() && dfP < 0')", timeout=20000)
             F = json.loads(await T('JSON.stringify(dflP())')); D_ = await T('useD()'); ok('every filter in use arrives', all(F['v'][d] for d in D_), dict(F, v=0), await T('dfE'))
             ok('with gain and delay', all(F['g'][d] is not None and F['d'][d] is not None for d in D_), F['g'], F['d']); await asyncio.sleep(.5); await g.screenshot(path=os.path.join(O, 'raw.png'))
+            await T("A.go({k:'tab',v:'setup'}),1"); i = g.locator('div.spk input').first; await i.fill(''); await i.press_sequentially('Tw A'); ok('a space can be typed in the name of a speaker', await i.input_value() == 'Tw A', await i.input_value())
             await b.close()
         q.send_signal(2); q.wait(20); ok('nothing left running', not subprocess.run(['pgrep', '-f', H], capture_output=True).stdout)
     finally:

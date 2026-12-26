@@ -2,7 +2,7 @@
 
 From static analysis of the official package v1.14 (Mac plugin and firmware 2.11), December 2026. Tested on a real DSP (firmware 2.11) on 26/12/2026: reading the presets, writing gains, delays, routing, filters and bypass with `80` (read back equal) and changing preset. Dirac Live measuring and exporting was tested there too (`firmware-notes.md`). Not tested there yet: `A0` and `C0`, volume, mute, Dirac on and off.
 
-**Time per question:** about 28 ms through the helper of the official plugin, about 2 ms over USB without it. The times below are with the helper.
+**Time per question:** about 28 ms through the helper of the official plugin, about 2 ms over USB without it. `dsp_lab.py real` uses the second, and the first with `--helper`. The times below are with the helper.
 
 ## USB (descriptor in firmware 2.11)
 - VID `0x2752`, PID `0x0047`. Harmony DSP 8x12: PID `0x0048`.

@@ -876,8 +876,7 @@ function pulled(u) {
   const by = new Map();
   for (let i = 3; i + 2 < pl.need; i += 3) by.set((pl.b[i + 1] << 8) | pl.b[i + 2], pl.b[i] > 127);
   const w = pl.w,
-    qt = pl.qt,
-    e = pl.e;
+    { qt, bg, e } = pl;
   pl = null;
   if (qt && (e !== edits || pend || has(isW))) {
     // something was changed here while this was being read: it is already old
@@ -885,10 +884,10 @@ function pulled(u) {
     rpT = setTimeout(() => pl || !dev || pull(0, true), 400);
     return;
   }
-  got(w, by, qt);
+  got(w, by, qt, bg);
 }
 // w and by are what the flash holds for this preset
-function got(w, by, qt) {
+function got(w, by, qt, bg) {
   const old = C(),
     rb = !qt && ramB && ramB.p === S.p ? ramB : null;
   ramB = null;
@@ -898,7 +897,7 @@ function got(w, by, qt) {
   if (!matches(old, w, by)) {
     c = decode(w, by, old);
     if (!c) {
-      if (qt || pl?.bg) return;
+      if (qt || bg) return;
       gl = true;
       adopt();
       return render();
@@ -1310,7 +1309,7 @@ async function dread() {
     for (const d of D) {
       const [u] = await rqs([fr(0x39, d)]);
       if (u.length < 10)
-        throw Error('The filter cannot be read through the test bench: the helper of the official plugin cuts the answer short. It needs the ESP32.');
+        throw Error('The filter cannot be read with --helper: the program of the official plugin cuts the answer short.');
       const h = i => (u[i] << 8) | u[i + 1],
         nt = h(2),
         af = h(4),

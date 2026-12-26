@@ -5,7 +5,7 @@ import os, sys, asyncio, json, struct, tempfile, time, math
 sys.path.insert(0, os.getcwd()); sys.argv = ['x']; HERE = os.path.dirname(os.path.abspath(__file__)); D = tempfile.mkdtemp()
 os.environ['DSP_LAB_PAGE'] = os.path.join(HERE, 'test.html'); os.environ['DSP_LAB_TUNNEL'] = os.path.join(D, 'tunnel.json')
 import dsp_lab
-from dsp_lab import Fake, Hub, Projects, Real, seal
+from dsp_lab import Fake, Helped, Hub, Projects, seal
 from playwright.async_api import async_playwright
 dsp_lab.STATE, dsp_lab.LOGS, dsp_lab.LEARNED = (os.path.join(D, x) for x in ('state.json', 'logs', 'learned.json'))
 OUT = os.path.join(HERE, 'out'); os.makedirs(OUT, exist_ok=True); PORT, SLOW = 8071, 8072; bad, er = [], []
@@ -128,7 +128,7 @@ async def main():
         await M.click('.tabs [data-v=xo]'); await M.evaluate("document.querySelector('#ec').scrollIntoView({block:'center'})"); q = await M.locator('#ec [data-x=hp] line').bounding_box(); await swipe(q['x'], q['y'] + 20, 4, -90); ok('a swipe over the crossover changes nothing', await T(M, 'C().outs[2].hp.f') == 315); await M.evaluate("document.querySelector('#ec').scrollIntoView({block:'center'})"); q = await M.locator('#ec [data-x=hp] line').bounding_box(); await swipe(q['x'] + 15, q['y'] + 20, 60, 0); f = await T(M, 'C().outs[2].hp.f'); ok('  sideways it follows the finger', 400 < f < 1500, f)
         await close(M)
         # ---- the real DSP says things nobody asked, and can be late
-        R = Real('x'); R.w = type('W', (), {'is_closing': lambda s: False, 'write': lambda s, f: sent.append(f)})(); R.hub = hub; sent = []; R.r = asyncio.StreamReader(); t = asyncio.ensure_future(R.read()); say = lambda *x: R.r.feed_data(bytes(x))
+        R = Helped('x'); R.w = type('W', (), {'is_closing': lambda s: False, 'write': lambda s, f: sent.append(f)})(); R.hub = hub; sent = []; R.r = asyncio.StreamReader(); t = asyncio.ensure_future(R.read()); say = lambda *x: R.r.feed_data(bytes(x))
         q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 2, 0xCA, 0, 0, 0, 0]))); await asyncio.sleep(.05); say(8, 5, 0xFF, 0xD8, 1, 0, 60, 0); await asyncio.sleep(.05); a = q.done(); say(1); ok('a notice is not the answer to a write', not a and await q == b'\1')
         q = asyncio.ensure_future(R.request(seal([5, 5, 0xFF, 0xE9, 1]))); await asyncio.sleep(.05); say(5, 5, 0xFF, 0xD8, 0); await asyncio.sleep(.05); a = q.done(); say(5, 5, 0xFF, 0xE9, 24); ok('  nor is the answer to another read', not a and (await q)[4] == 24)
         q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 2, 0xCA, 0, 0, 0, 0]))); ok('no answer in time', await q is None); sent.clear(); q = asyncio.ensure_future(R.request(seal([9, 0x13, 0xA0, 3, 0x32, 0, 0, 0, 0]))); await asyncio.sleep(.05); say(1); await asyncio.sleep(.05); say(5, 5, 0xFF, 0xA1, 98); await asyncio.sleep(.05); a = q.done(); say(1); ok('  and one that comes late is not given to the next write', not a and await q == b'\1' and [f[1] for f in sent] == [5, 0x13]); t.cancel()
@@ -141,7 +141,7 @@ async def main():
         ok('no button to send a preset that is already there', await A.locator('[data-a=all]').count() == 0)
         await T(C, "(A.solo({i:2}),1)"); say = lambda g: g.evaluate("document.querySelector('#st').textContent"); await asyncio.sleep(12)
         ok('left alone with a solo on, the pages stay', (await say(A)).startswith('Live') and (await say(C)).startswith('Live')); await T(C, "(A.clr(),1)"); await C.close()
-        await A.click('[data-a=wake]') if (await say(A)) == 'Paused' else await A.click('.sec h2 >> nth=0'); await live(A); await T(A, "(S.hold=600,set('outs.6.gain',-4),1)"); ok('left alone, a page lets go', await until(lambda: say_is(A, 'Paused'), 14), await say(A)); ok('  after saving what was not saved', flash(714 + 624) == -4, flash(714 + 624)); ok('  and the USB is let go', await until(lambda: not hub.pages, 4))
+        await until(lambda: say_is(A, 'Paused'), 14); await A.click('[data-a=wake]'); await live(A); await T(A, "(S.hold=600,set('outs.6.gain',-4),1)"); ok('left alone, a page lets go', await until(lambda: say_is(A, 'Paused'), 14), await say(A)); ok('  after saving what was not saved', flash(714 + 624) == -4, flash(714 + 624)); ok('  and the USB is let go', await until(lambda: not hub.pages, 4))
         await A.screenshot(path=os.path.join(OUT, 'paused.png')); t = time.time(); await A.click('.sec h2 >> nth=0'); await asyncio.sleep(1.5); ok('  a touch does not', await say(A) == 'Paused'); await A.click('[data-a=wake]'); ok('  Reconnect brings it back', await live(A, 5), await say(A)); print('     back after %.1f s' % (time.time() - t)); await T(A, "(S.nap=120,1)")
         print('errors', er); await b.close()
     web.close(); slow.close(); net.cut()
