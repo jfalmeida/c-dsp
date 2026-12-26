@@ -665,7 +665,7 @@ class Hub:
         self.is_open, self.gate, self.idle, self.bye, self.pages = False, None, 10, None, set()
         self.unsaved, self.undo, self.preset = {}, {}, None  # by address: (page, frame). See "What is still to be saved"
         self.copies, self.places, self.fill = {}, {}, None  # see "Copies of the presets"
-        self.dirt, self.ondisk = set(), None
+        self.dirt, self.ondisk, self.loader = set(), None, None
         self.from_disk()
         self.seen = {}
         self.target, self.ramp, self.last = None, None, 0  # volume on its way up, in the units of the DSP: half dB down from the maximum
@@ -785,18 +785,19 @@ class Hub:
             return None
         if f[2] == 1:
             self.places.pop(page, None)
-            self.fill = None
-            a, b = [await self.dsp.request(seal([5, 5, 0xFF, x, n])) for x, n in ((0xD8, 1), (0xC8, 16))]
-            if not a or len(a) < 5 or not b or len(b) < 20:
-                return None
-            p = a[4] & 3
-            stamp = b[4 + 4 * p:8 + 4 * p]
-            c = self.copies.get(p)
-            if c and c["stamp"] == stamp:
-                self.places[page] = [c, 1, 0]
-            else:
-                self.copies.pop(p, None)
-                self.fill = {"p": p, "stamp": stamp, "page": page, "at": {}, "b": {1: bytearray(), 2: bytearray()}}
+            t = time.time()
+            while await self.stale(page) and time.time() - t < 3:  # again only if something cut it short: a page gives up on us after 8 s
+                # The bridge reads it, once for all the pages. Two pages reading by themselves cut each other for ever: the DSP has only one place.
+                # Meanwhile the turn is free, for the volume and the mute
+                if not self.loader or self.loader.done():
+                    self.loader = asyncio.ensure_future(self.load())
+                self.turn.release()
+                try:
+                    await asyncio.shield(self.loader)
+                finally:
+                    await self.turn.acquire()
+            if page not in self.places:
+                await self.stale(page)
         at = self.places.get(page)
         if not at:
             return None
@@ -808,6 +809,46 @@ class Hub:
             return None
         at[2] += len(d)
         return bytes([len(d) + 5, 8]) + (c["at"][sec] + pos).to_bytes(3, "big") + d
+
+    async def load(self):
+        """Reads the preset in use into its copy. Ends early if anything gets in the way."""
+        c = None
+        for sec in (1, 2):
+            n, need = 0, 7 + 4 * 1976 if sec == 1 else 3
+            while n < need:
+                async with self.turn:
+                    if c is None:
+                        w = await self.which()
+                        if not w:
+                            return
+                        c = self.fill = {"p": w[0], "stamp": w[1], "page": self, "at": {}, "b": {1: bytearray(), 2: bytearray()}}
+                    if self.fill is not c:
+                        return
+                    f = seal([4, 8, sec | (128 if n else 0), min(58, need - n) if sec == 1 or n else 58])
+                    rep = await self.dsp.request(f)
+                    if not n:
+                        self.note("bridge", f, rep, "one reading for every page")
+                    self.learn(f, rep, self)
+                n = len(c["b"][sec])
+                if sec == 2 and n > 2:
+                    need = min(3000, c["b"][2][1] << 8 | c["b"][2][2])
+
+    async def which(self):
+        """The preset in use and its stamp."""
+        a, b = [await self.dsp.request(seal([5, 5, 0xFF, x, n])) for x, n in ((0xD8, 1), (0xC8, 16))]
+        if a and len(a) > 4 and b and len(b) >= 20:
+            return a[4] & 3, b[4 + 4 * (a[4] & 3):8 + 4 * (a[4] & 3)]
+
+    async def stale(self, page):
+        """With the turn taken. False if there is a good copy of the preset in use, and then the page starts reading it."""
+        w = await self.which()
+        c = self.copies.get(w[0]) if w else None
+        if not c or c["stamp"] != w[1]:
+            if w:
+                self.copies.pop(w[0], None)
+            return True
+        self.places[page] = [c, 1, 0]
+        return False
 
     def learn(self, f, rep, page):
         """An answer of the DSP to an 08: one more piece of the copy being made."""

@@ -15,7 +15,8 @@ async def main():
         for sec in (1, 2):
             b = b''; need = 7911 if sec == 1 else 3
             while len(b) < need:
-                x, _ = await h.one(who, seal([4, 8, sec | (128 if b else 0), min(58, need - len(b)) if sec == 1 or b else 58]), pg); b += x[5:]
+                async with h.turn: x, _ = await h.one(who, seal([4, 8, sec | (128 if b else 0), min(58, need - len(b)) if sec == 1 or b else 58]), pg)
+                b += x[5:]
                 if sec == 2 and need == 3: need = b[1] << 8 | b[2]
                 if split: await asyncio.sleep(0)
             out.append(bytes(b[:need]))
@@ -27,6 +28,15 @@ async def main():
     async def mix():
         x, y = await asyncio.gather(read(A, split=1), read(B, split=1)); return x == y == now(0)
     ok('two pages at once, each at its own place', await mix() and n[0] == k)
+    h.copies = {}; k = n[0]; ok('two pages at once and no copy: read once', await mix() and n[0] == k + 146, n[0] - k); k = n[0]
+    h.copies = {}; slow = d.request
+    async def lag(f): await asyncio.sleep(.002); return await slow(f)
+    d.request = lag; j = asyncio.gather(read(A), read(B)); await asyncio.sleep(.08); t0 = asyncio.get_running_loop().time()
+    async with h.turn: x, _ = await h.one('app', seal([3, 0x17, 1]), B)
+    ok('mute gets through while it reads', x == b'\1' and asyncio.get_running_loop().time() - t0 < .05); x, y = await j; ok('  and the reading is right', x == y == now(0))
+    h.copies = {}; j = asyncio.gather(read(A), read(B)); await asyncio.sleep(.08)
+    async with h.turn: await h.one('app', seal([9, 0x13, 0x80, 2, 0xCA, *struct.pack('<f', -6)]), B)
+    x, y = await j; ok('a write in the middle of the reading', x == y == now(0)); d.request = req; k = n[0]
     R = random.Random(5); st = 1
     F = [x for x in dsp_lab.FILTERS]
     for i in range(400):
