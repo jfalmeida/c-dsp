@@ -463,9 +463,6 @@ header {
 [data-tab="listen"] .ic {
   display: none;
 }
-[data-tab="x"] .ic {
-  display: none;
-}
 nav {
   display: flex;
   flex-direction: column;

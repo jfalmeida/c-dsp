@@ -455,9 +455,6 @@ header {
 [data-tab="listen"] .ic {
   display: none;
 }
-[data-tab="x"] .ic {
-  display: none;
-}
 nav {
   display: flex;
   flex-direction: column;
@@ -2009,7 +2006,6 @@ function role(n) {
             : 'none';
 }
 function fromXML(t) {
-  const ver = /<dspversion>(\d+)</.exec(t)?.[1];
   if (!/<setting/.test(t) || !/BM_Mixer_1_1/.test(t)) throw Error('This file is not a C-DSP 8x12 DL configuration.');
   // The exact numbers are in <hex>, as 32-bit floats; <dec> is the same, rounded
   const nums = (dec, hex) => {
@@ -2107,7 +2103,6 @@ function fromXML(t) {
       L[b - z][k] = a - z;
     }
   }
-  c.ver = ver;
   return c;
 }
 // Filters exported from REW as text. r.used: how many went in; r.skip: what the DSP has no equivalent for
@@ -2766,7 +2761,6 @@ const fresh = () => ({
   ch: -1,
   sect: 'xo',
   band: 0,
-  nb: -1,
   unit: 'ms',
   tb: 'lev',
   side: 'L',
@@ -2805,8 +2799,7 @@ let S,
   log = [],
   lvl = {},
   ask2 = null,
-  dl = null,
-  full = false;
+  dl = null;
 let dses = [],
   dsN = [],
   dsB = [],
@@ -3520,7 +3513,6 @@ const okDsp = () => [97, 98, 255].includes(S.hw.dsp) && [11, 25].includes(S.hw.i
 let dts = [],
   stamped = new Set(),
   pend = false,
-  pT = 0,
   total = 0,
   rt = 0;
 const sig = c => {
@@ -4347,11 +4339,7 @@ function hist(A, B) {
 // Controls
 const pid = p => 'c-' + p.replace(/\W/g, '-');
 // Controls
-const num = (p, l, st, un = '', d = 1, sc = 1) => {
-  const v = get(C(), p) * sc,
-    id = pid(p);
-  return `<div class="f"><label for="${id}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
-};
+const num = (p, l, st, un = '', d = 1, sc = 1) => `<div class="f"><label for="${pid(p)}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
 const stp = (p, l, st, un = '', d = 1, sc = 1) =>
   `<div class="num"><button data-a="step" data-k="${p}" data-d="${-st}" data-c="${sc}" aria-label="Decrease ${l}">−</button><span><input id="${pid(p)}" type="number" inputmode="decimal" step="any" data-p="${p}" data-c="${sc}" value="${+(get(C(), p) * sc).toFixed(d)}" aria-label="${l}">${un ? `<small>${un}</small>` : ''}</span><button data-a="step" data-k="${p}" data-d="${st}" data-c="${sc}" aria-label="Increase ${l}">+</button></div>`;
 const swt = (on, l, a) => `<button class="sw" role="switch" aria-checked="${!!on}" ${a}><i></i>${l}</button>`;
@@ -4388,9 +4376,7 @@ const xf = (p, t, extra = '') => {
   const x = get(C(), p);
   return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', p.startsWith('ins') ? XI : XT)}</div>${extra}</div>`;
 };
-const fst = f => (f.by ? 'Off' : f.raw ? 'Custom' : hs(f.f)),
-  inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn),
-  dly = n => (S.unit === 'cm' ? nf((n / 48) * 34.3, 1) + ' cm' : nf(n / 48, 2) + ' ms');
+const inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn);
 const NAV = [
   ['listen', 'Listen', '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M4 14v4h3v-5H4M20 14v4h-3v-5h3"/>'],
   ['tune', 'Tune', '<path d="M3 17c4 0 4-10 8-10s4 6 10 6"/><circle cx="11" cy="7" r="2.6"/>'],
@@ -4703,8 +4689,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     )}<svg class="ch lo" id="ic" role="img" aria-label="Input filters"></svg>${xf(p + '.hp', 'High-pass to the speakers', swt(s.lh >= 0, 'Same as ' + (s.lh >= 0 ? esc(c.ins[s.lh].name) : qn), `data-a="pair" data-k="${p}.lh" data-v="${s.lh >= 0 ? -1 : q}"`))}<div class="col">${tog(p + '.on', 'Send to the bass sum')}</div>${s.on ? `${num(p + '.gain', 'Level into the bass sum', 0.5, 'dB')}${xf(p + '.lp', 'Low-pass to the bass sum', swt(s.ll >= 0, 'Same as ' + (s.ll >= 0 ? esc(c.ins[s.ll].name) : qn), `data-a="pair" data-k="${p}.ll" data-v="${s.ll >= 0 ? -1 : q}"`))}` : ''}`;
   },
   n_d(d) {
-    const c = C(),
-      h = S.hw;
+    const c = C();
     return `<h2>Dirac ${d + 1}</h2><p class="note">${dflP()?.g[d] != null ? `The calibration set this channel to ${nf(dflP().g[d])} dB and ${nf(dflP().d[d] / 48, 2)} ms. They stay even with Dirac off.` : 'The gain and delay that the calibration adds stay even with Dirac off.'} <button class="t" data-a="seed" data-i="${d}">What Dirac measured and applied</button></p>${this.wset(
       'Comes from',
       c.rt.map((r, i) => [`rt.${i}.${d}`, inName(i)]),
@@ -5005,7 +4990,7 @@ function chart(id, lo, hi, step, cs, nodes, xs) {
     }
   });
   g += '</g>';
-  const mk = S.mko && /^(ec|xc|cc|cp)$/.test(id) ? S.mk : [];
+  const mk = S.mko && /^(ec|cc|cp)$/.test(id) ? S.mk : [];
   mk.forEach(f => {
     g += `<line x1="${x(f)}" x2="${x(f)}" y1="${T}" y2="${h - B}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 4"/>`;
     cs.forEach(c => {
@@ -5466,7 +5451,6 @@ const A = {
     const i = +d.i,
       top = S.ch < 0 || S.tab !== 'tune';
     S.ch = i;
-    S.nb = -1;
     nbs.clear();
     const o = C().outs[i];
     if (!used(o, S.band))
@@ -5579,7 +5563,7 @@ const A = {
     const o = C().outs[S.ch],
       j = o.peq.findIndex((p, j) => !used(o, j) && !nbs.has(j));
     if (j < 0) return;
-    S.band = S.nb = j;
+    S.band = j;
     nbs.add(j);
     change('addb', c => {
       for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, Q0.PK);
@@ -5657,11 +5641,6 @@ const A = {
     head();
     render();
   },
-  unsolo() {
-    so.clear();
-    sync();
-    render();
-  },
   nq() {
     nq.has(S.ch) ? nq.delete(S.ch) : nq.add(S.ch);
     sync();
@@ -5687,14 +5666,12 @@ const A = {
     render();
   },
   bzero() {
-    S.nb = -1;
     nbs.clear();
     change('z', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq[S.band] = pk();
     });
   },
   flat() {
-    S.nb = -1;
     nbs.clear();
     change('flat', c => {
       for (const i of [S.ch, c.outs[S.ch].lq]) if (i >= 0) c.outs[i].peq = newOut('').peq;
@@ -6091,7 +6068,6 @@ document.addEventListener('pointermove', e => {
   last = { p: last.p === k ? p + '.f' : last.p, t: last.p === k ? Date.now() : 0 };
   set(p + '.f', +f.toPrecision(3));
   last = { p: p + '.g', t: last.p === p + '.f' ? Date.now() : last.t };
-  S.nb = S.band;
   nbs.add(S.band);
   set(p + '.g', Math.round((dr.g - (dy / m.h) * (m.hi - m.lo)) * 2) / 2);
   last = { p: k, t: Date.now() };
@@ -6204,8 +6180,7 @@ function boot(h) {
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
-  S.nb = -1;
-    nbs.clear();
+  nbs.clear();
   S.dist = false;
   S.dst = S.dst === 5 ? 5 : 1;
   if (S.sect === 'comp' && !S.comp) S.sect = 'eq';
@@ -6267,7 +6242,6 @@ const TA = {
   nqall: 'Bypasses the EQ of every speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   nq: 'Bypasses the EQ of this speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   solo: 'Solo: you hear only this speaker. Tap Solo on others to add them. It is not saved in the preset.',
-  unsolo: 'Stops the solo.',
   mclr: 'Removes every marker from the graphs.',
   calc: 'Works out each delay from the distances, so that sound from every speaker reaches you together.',
   addb: 'Adds an EQ band at 1 kHz with Q 4.3. Then drag its point on the graph, or type its values.',
@@ -6283,25 +6257,6 @@ const TA = {
   learn: 'Teaches the DSP a button of your infrared remote for this function.',
   xo1: 'The crossover of this speaker: where its high-pass and low-pass are. Tap to change it.',
   nomea: 'Takes the measurements out of the app. The Dirac Live project is not changed.',
-  tolink: '',
-  conn: '',
-  node: '',
-  ch: '',
-  go: '',
-  flag: '',
-  step: '',
-  tog: '',
-  pair: '',
-  gmove: '',
-  preset: '',
-  vol: '',
-  sub: '',
-  band: '',
-  cp: '',
-  rst: '',
-  subch: '',
-  knob: '',
-  src: '',
 };
 const TP = [
   [/^outs\.\d+\.name$/, 'Name of this speaker, up to 8 characters. Tap to change it.'],
@@ -6326,7 +6281,6 @@ const TP = [
     'Type and steepness of the filter. LR is Linkwitz-Riley, BW is Butterworth. The number is dB per octave: higher cuts faster. LR 24 is the usual choice.',
   ],
   [/peq\.\d+\.t$/, 'Peak acts around one frequency. A shelf raises or lowers everything below or above it. All pass changes only the phase.'],
-  [/\.role$/, 'What this output drives. It sets its colour, its place in the car and the tweeter protection.'],
   [/\.lx$/, 'Copies this crossover to the speaker you choose, and from then on they change together. If this one has no crossover, it takes the other one instead.'],
   [/\.lq$/, 'Copies this EQ to the speaker you choose, and from then on they change together. If this one has no EQ, it takes the other one instead.'],
   [/comp\.th$/, 'Level above which the compressor starts to turn the sound down.'],
@@ -6414,8 +6368,6 @@ function tipFor(e) {
     return 'Opens a project saved by Dirac Live, to see what the microphone measured behind the filters of each speaker. Only the averages are kept. The file is not changed or sent anywhere.';
   if (e.matches('label.b')) return 'Opens a file saved by the official miniDSP plugin into this preset.';
   if (d.add) return 'Adds a connection.';
-  if (d.h) return TI[e.id]?.() || '';
-  if (a === 'tolink') return TI.st();
   if (a === 'conn')
     return live()
       ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
@@ -6505,7 +6457,6 @@ function tipFor(e) {
     return d.v ? 'The knob of the wired remote changes only the subwoofer level.' : 'The knob of the wired remote changes the master volume.';
   if (a === 'src') return `Inputs 7 and 8 take their signal from the ${+d.i ? 'coaxial SPDIF' : 'optical TOSLINK'} socket.`;
   if (a && TA[a]) return TA[a];
-  if (d.copy) return TI[e.id]?.() || '';
   for (const [r, t] of TP) if (r.test(p)) return t;
   return '';
 }

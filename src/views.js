@@ -1,9 +1,5 @@
 // Controls
-const num = (p, l, st, un = '', d = 1, sc = 1) => {
-  const v = get(C(), p) * sc,
-    id = pid(p);
-  return `<div class="f"><label for="${id}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
-};
+const num = (p, l, st, un = '', d = 1, sc = 1) => `<div class="f"><label for="${pid(p)}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
 const stp = (p, l, st, un = '', d = 1, sc = 1) =>
   `<div class="num"><button data-a="step" data-k="${p}" data-d="${-st}" data-c="${sc}" aria-label="Decrease ${l}">−</button><span><input id="${pid(p)}" type="number" inputmode="decimal" step="any" data-p="${p}" data-c="${sc}" value="${+(get(C(), p) * sc).toFixed(d)}" aria-label="${l}">${un ? `<small>${un}</small>` : ''}</span><button data-a="step" data-k="${p}" data-d="${st}" data-c="${sc}" aria-label="Increase ${l}">+</button></div>`;
 const swt = (on, l, a) => `<button class="sw" role="switch" aria-checked="${!!on}" ${a}><i></i>${l}</button>`;
@@ -40,9 +36,7 @@ const xf = (p, t, extra = '') => {
   const x = get(C(), p);
   return `<div class="col ${x.by ? 'off' : ''}">${tog(p + '.by', t, 1)}${x.raw ? '<p class="note">Uses custom coefficients. Change the frequency or slope to go back to a standard filter.</p>' : ''}<div class="flds">${num(p + '.f', 'Frequency', 1, 'Hz')}${sel(p + '.t', 'Slope, dB per octave', p.startsWith('ins') ? XI : XT)}</div>${extra}</div>`;
 };
-const fst = f => (f.by ? 'Off' : f.raw ? 'Custom' : hs(f.f)),
-  inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn),
-  dly = n => (S.unit === 'cm' ? nf((n / 48) * 34.3, 1) + ' cm' : nf(n / 48, 2) + ' ms');
+const inName = i => (i === 8 ? 'Bass sum' : C().ins[i].dn);
 const NAV = [
   ['listen', 'Listen', '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M4 14v4h3v-5H4M20 14v4h-3v-5h3"/>'],
   ['tune', 'Tune', '<path d="M3 17c4 0 4-10 8-10s4 6 10 6"/><circle cx="11" cy="7" r="2.6"/>'],
@@ -355,8 +349,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
     )}<svg class="ch lo" id="ic" role="img" aria-label="Input filters"></svg>${xf(p + '.hp', 'High-pass to the speakers', swt(s.lh >= 0, 'Same as ' + (s.lh >= 0 ? esc(c.ins[s.lh].name) : qn), `data-a="pair" data-k="${p}.lh" data-v="${s.lh >= 0 ? -1 : q}"`))}<div class="col">${tog(p + '.on', 'Send to the bass sum')}</div>${s.on ? `${num(p + '.gain', 'Level into the bass sum', 0.5, 'dB')}${xf(p + '.lp', 'Low-pass to the bass sum', swt(s.ll >= 0, 'Same as ' + (s.ll >= 0 ? esc(c.ins[s.ll].name) : qn), `data-a="pair" data-k="${p}.ll" data-v="${s.ll >= 0 ? -1 : q}"`))}` : ''}`;
   },
   n_d(d) {
-    const c = C(),
-      h = S.hw;
+    const c = C();
     return `<h2>Dirac ${d + 1}</h2><p class="note">${dflP()?.g[d] != null ? `The calibration set this channel to ${nf(dflP().g[d])} dB and ${nf(dflP().d[d] / 48, 2)} ms. They stay even with Dirac off.` : 'The gain and delay that the calibration adds stay even with Dirac off.'} <button class="t" data-a="seed" data-i="${d}">What Dirac measured and applied</button></p>${this.wset(
       'Comes from',
       c.rt.map((r, i) => [`rt.${i}.${d}`, inName(i)]),
@@ -657,7 +650,7 @@ function chart(id, lo, hi, step, cs, nodes, xs) {
     }
   });
   g += '</g>';
-  const mk = S.mko && /^(ec|xc|cc|cp)$/.test(id) ? S.mk : [];
+  const mk = S.mko && /^(ec|cc|cp)$/.test(id) ? S.mk : [];
   mk.forEach(f => {
     g += `<line x1="${x(f)}" x2="${x(f)}" y1="${T}" y2="${h - B}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 4"/>`;
     cs.forEach(c => {

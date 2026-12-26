@@ -22,7 +22,6 @@ const fresh = () => ({
   ch: -1,
   sect: 'xo',
   band: 0,
-  nb: -1,
   unit: 'ms',
   tb: 'lev',
   side: 'L',
@@ -61,8 +60,7 @@ let S,
   log = [],
   lvl = {},
   ask2 = null,
-  dl = null,
-  full = false;
+  dl = null;
 let dses = [],
   dsN = [],
   dsB = [],
@@ -776,7 +774,6 @@ const okDsp = () => [97, 98, 255].includes(S.hw.dsp) && [11, 25].includes(S.hw.i
 let dts = [],
   stamped = new Set(),
   pend = false,
-  pT = 0,
   total = 0,
   rt = 0;
 const sig = c => {

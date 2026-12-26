@@ -288,7 +288,6 @@ function role(n) {
             : 'none';
 }
 function fromXML(t) {
-  const ver = /<dspversion>(\d+)</.exec(t)?.[1];
   if (!/<setting/.test(t) || !/BM_Mixer_1_1/.test(t)) throw Error('This file is not a C-DSP 8x12 DL configuration.');
   // The exact numbers are in <hex>, as 32-bit floats; <dec> is the same, rounded
   const nums = (dec, hex) => {
@@ -386,7 +385,6 @@ function fromXML(t) {
       L[b - z][k] = a - z;
     }
   }
-  c.ver = ver;
   return c;
 }
 // Filters exported from REW as text. r.used: how many went in; r.skip: what the DSP has no equivalent for

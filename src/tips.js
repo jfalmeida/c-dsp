@@ -21,7 +21,6 @@ const TA = {
   nqall: 'Bypasses the EQ of every speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   nq: 'Bypasses the EQ of this speaker so you can compare. It only changes what you hear: the preset stays as it is.',
   solo: 'Solo: you hear only this speaker. Tap Solo on others to add them. It is not saved in the preset.',
-  unsolo: 'Stops the solo.',
   mclr: 'Removes every marker from the graphs.',
   calc: 'Works out each delay from the distances, so that sound from every speaker reaches you together.',
   addb: 'Adds an EQ band at 1 kHz with Q 4.3. Then drag its point on the graph, or type its values.',
@@ -37,25 +36,6 @@ const TA = {
   learn: 'Teaches the DSP a button of your infrared remote for this function.',
   xo1: 'The crossover of this speaker: where its high-pass and low-pass are. Tap to change it.',
   nomea: 'Takes the measurements out of the app. The Dirac Live project is not changed.',
-  tolink: '',
-  conn: '',
-  node: '',
-  ch: '',
-  go: '',
-  flag: '',
-  step: '',
-  tog: '',
-  pair: '',
-  gmove: '',
-  preset: '',
-  vol: '',
-  sub: '',
-  band: '',
-  cp: '',
-  rst: '',
-  subch: '',
-  knob: '',
-  src: '',
 };
 const TP = [
   [/^outs\.\d+\.name$/, 'Name of this speaker, up to 8 characters. Tap to change it.'],
@@ -80,7 +60,6 @@ const TP = [
     'Type and steepness of the filter. LR is Linkwitz-Riley, BW is Butterworth. The number is dB per octave: higher cuts faster. LR 24 is the usual choice.',
   ],
   [/peq\.\d+\.t$/, 'Peak acts around one frequency. A shelf raises or lowers everything below or above it. All pass changes only the phase.'],
-  [/\.role$/, 'What this output drives. It sets its colour, its place in the car and the tweeter protection.'],
   [/\.lx$/, 'Copies this crossover to the speaker you choose, and from then on they change together. If this one has no crossover, it takes the other one instead.'],
   [/\.lq$/, 'Copies this EQ to the speaker you choose, and from then on they change together. If this one has no EQ, it takes the other one instead.'],
   [/comp\.th$/, 'Level above which the compressor starts to turn the sound down.'],
@@ -168,8 +147,6 @@ function tipFor(e) {
     return 'Opens a project saved by Dirac Live, to see what the microphone measured behind the filters of each speaker. Only the averages are kept. The file is not changed or sent anywhere.';
   if (e.matches('label.b')) return 'Opens a file saved by the official miniDSP plugin into this preset.';
   if (d.add) return 'Adds a connection.';
-  if (d.h) return TI[e.id]?.() || '';
-  if (a === 'tolink') return TI.st();
   if (a === 'conn')
     return live()
       ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
@@ -259,7 +236,6 @@ function tipFor(e) {
     return d.v ? 'The knob of the wired remote changes only the subwoofer level.' : 'The knob of the wired remote changes the master volume.';
   if (a === 'src') return `Inputs 7 and 8 take their signal from the ${+d.i ? 'coaxial SPDIF' : 'optical TOSLINK'} socket.`;
   if (a && TA[a]) return TA[a];
-  if (d.copy) return TI[e.id]?.() || '';
   for (const [r, t] of TP) if (r.test(p)) return t;
   return '';
 }
