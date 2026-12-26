@@ -15,9 +15,9 @@ def W(kind=None):
 def dsp(a):
   """what the fake DSP has for address a: (playing, saved)"""
   s=socket.create_connection(('127.0.0.1',5333));s.settimeout(2)
-  s.send(seal([5,0x14,a>>8,a&255,1]));ram=s.recv(100)[4:8];buf=b'';s.send(seal([4,8,1,59]));x=s.recv(100);buf+=x[5:]
+  s.send(seal([5,0x14,a>>8,a&255,1]));ram=s.recv(100)[4:8];buf=b'';s.send(seal([4,8,1,58]));x=s.recv(100);buf+=x[5:]
   while len(buf)<7+4*a+4:
-    s.send(seal([4,8,0x81,59]));buf+=s.recv(100)[5:]
+    s.send(seal([4,8,0x81,58]));buf+=s.recv(100)[5:]
   s.close();fl=buf[7+4*a:11+4*a];u=lambda b:round(struct.unpack('<f',b)[0],2) if abs(struct.unpack('<i',b)[0])>100000 else struct.unpack('<i',b)[0]
   return u(ram),u(fl)
 async def main():

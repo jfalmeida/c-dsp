@@ -60,7 +60,7 @@ Meters: inputs 680 to 687, outputs 700 to 711. Output mixer: gains 488 to 583. C
 Factory configuration: the 12 outputs open at 0 dB, no crossover, EQ or delay. **With tweeters on active outputs that is full range to a tweeter.**
 
 ## The plugin never talks USB itself
-- On start it launches a helper: `Contents/Resources/add/MiniDSP.app/Contents/MacOS/MiniDsp`. The helper listens on TCP 5333 and passes frames to and from the USB.
+- On start it launches a helper: `Contents/Resources/add/MiniDSP_47/MiniDSP.app/Contents/MacOS/MiniDsp` for USB product `0047` (`MiniDSP_48` for `0048`; `add/MiniDSP.app` looks for another device). The helper listens on TCP 5333 and passes frames to and from the USB.
 - The helper opens the port (on 127.0.0.1) only once it sees the DSP, takes one connection at a time and treats each TCP read as one 64-byte report: **one frame per send**. It quits when the client hangs up.
 - Over TCP the replies have **no checksum**: the first byte is the size including itself; `00`, `01` and `FF` are one-byte replies (`01` = ok).
 - The manual says the IP field of the plugin is "Reserved for future use", but the plugin 1.14 has the code: it connects to port 5333 of the address typed there. With nothing typed it uses 127.0.0.1.
@@ -73,11 +73,11 @@ Factory configuration: the 12 outputs open at 0 dB, no crossover, EQ or delay. *
 
 ## Reading the preset back
 The manual says it cannot be done and the plugin does not do it, but the firmware has the command:
-- **`08 [section] [n]`**: reads `n` bytes (59 at most) of a section kept in flash for the preset in use. Bit 7 of the section at 0 starts from the beginning, at 1 goes on. Answer: `[n+5] 08 [flash address, 3 bytes] [data]`.
+- **`08 [section] [n]`**: reads `n` bytes (**58 at most**: the DSP writes a report counter in the 64th byte, over the 59th byte of data; seen on a real one, 26/12/2026) of a section kept in flash for the preset in use. Bit 7 of the section at 0 starts from the beginning, at 1 goes on. Answer: `[n+5] 08 [flash address, 3 bytes] [data]`.
 - **Section 1**: a 7-byte header, then the 1976 values in order of address, 4 bytes each (place = 7 + 4 x address).
 - **Section 2**: `05 [size, 2 bytes]` and one 3-byte entry per filter: `[number of biquads | 0x80 if bypassed] [address hi lo]`.
 - **Two memories, chosen in the first address byte of `13` and `30`**: `80` writes to the DSP and to the flash; **`A0` (bit 0x20) only to the DSP, playing and not saved; `C0` (bit 0x40) only to the flash, without touching what plays.** The bypass (`19`) has no such choice: it always writes to both.
-- The app reads both sections on connecting and on each preset change (145 frames) and works out frequency, Q, gain and type from the coefficients. Names are not in the DSP. An EQ band at 0 dB is stored as "no filter", without a frequency (the app keeps it in the notes).
+- The app reads both sections on connecting and on each preset change (146 frames, 27 ms each, about 4 s) and works out frequency, Q, gain and type from the coefficients. Names are not in the DSP. An EQ band at 0 dB is stored as "no filter", without a frequency (the app keeps it in the notes).
 - Command `08` has a single reading position in the DSP. Two pages reading at the same time trip over each other. The app notices by the flash address in each answer and starts again after a random wait.
 - The app never offers to send the local preset by itself: the DSP is the truth. If it cannot read it, it shows `Go live` and keeps trying.
 

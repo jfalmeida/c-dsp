@@ -3508,6 +3508,7 @@ function adopt() {
   }
 }
 // The DSP keeps each preset in its flash, and command 08 reads it back: section 1 is the 1976 values, section 2 the bypassed filters.
+// 58 bytes at a time, not 59: the DSP counts its reports in the 64th byte, over whatever was there.
 // So the preset shown is always the one in the DSP. Sending everything is left for a DSP that does not answer, or holds no preset.
 let pl = null,
   gl = false,
@@ -3525,8 +3526,8 @@ function pull(n = 0, qt = false, bg = false) {
     dev = null;
   }
   pl = { s: 1, b: [], need: 7 + 4 * NW, at: -1, n, qt, bg, e: edits };
-  for (let o = 0; o < pl.need; o += 59) tx(fr(8, o ? 129 : 1, Math.min(59, pl.need - o)), true);
-  tx(fr(8, 2, 59), true);
+  for (let o = 0; o < pl.need; o += 58) tx(fr(8, o ? 129 : 1, Math.min(58, pl.need - o)), true);
+  tx(fr(8, 2, 58), true);
   head();
 }
 function repull(k = 1) {
@@ -3557,7 +3558,7 @@ function pulled(u) {
   if (pl.s === 2 && pl.need === 3 && pl.b.length >= 3) {
     pl.need = (pl.b[1] << 8) | pl.b[2];
     if (pl.b[0] !== 5 || pl.need < 3 || pl.need > 3000) return repull(4);
-    for (let o = pl.b.length; o < pl.need; o += 59) tx(fr(8, 130, Math.min(59, pl.need - o)), true);
+    for (let o = pl.b.length; o < pl.need; o += 58) tx(fr(8, 130, Math.min(58, pl.need - o)), true);
   }
   if (pl.b.length < pl.need) return;
   if (pl.s === 1) {

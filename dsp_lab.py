@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(HERE, "logs")
 LEARNED = os.path.join(HERE, "learned.json")
 STATE = os.path.join(HERE, "fake_state.json")
-HELPER = "Contents/Resources/add/MiniDSP.app/Contents/MacOS/MiniDsp"
+HELPER = "Contents/Resources/add/MiniDSP_47/MiniDSP.app/Contents/MacOS/MiniDsp"  # 47 is the USB product of the C-DSP 8x12 DL. The one in add/MiniDSP.app looks for another device
 TUNNEL = os.environ.get("DSP_LAB_TUNNEL") or os.path.join(HERE, "tunnel.json")
 PORT = 5333
 
@@ -436,7 +436,8 @@ class Fake:
             at = (0x4E200 + 0x4000 * (m[0xFFD8] & 3) + 0x2000 * (sec - 1) + self.rpos) if data else 0
             out = data[self.rpos:self.rpos + n].ljust(n, b"\xff")
             self.rpos += n
-            return bytes([n + 5, 8, at >> 16 & 255, at >> 8 & 255, at & 255]) + out
+            self.seq = getattr(self, "seq", 0) + 1 & 255  # the real one counts its reports in the 64th byte: with 59 bytes asked, the last one is lost
+            return (bytes([n + 5, 8, at >> 16 & 255, at >> 8 & 255, at & 255]) + out)[:63] + (bytes([self.seq]) if n > 58 else b"")
         elif c == 0x03:  # restart the DSP
             self.ram = {}
             return b"\x02\xaa"
