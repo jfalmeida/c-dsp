@@ -22,3 +22,4 @@ node_modules/
 backup/
 # local copy of the official program: never here
 dirac/build/
+backup/
