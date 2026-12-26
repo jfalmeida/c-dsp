@@ -529,20 +529,20 @@ const locked = () =>
   dm
     ? { start: 'Dirac Live is starting.', on: 'Dirac Live is using the DSP. Press Stop to change anything here.' }[dm] || 'Dirac Live is stopping.'
     : asleep
-    ? 'Paused. Press Reconnect first.'
-    : waking && lost && !away
-    ? 'Connecting again. Try in a moment.'
-    : lost
-    ? ON && away !== 'dsp'
-      ? 'The car is offline.'
-      : 'The DSP is offline.'
-    : !live()
-      ? ''
-      : ro
-        ? 'This bench only reads. Start it with --write.'
-        : !dev && !gl
-          ? 'Still reading the preset from the DSP.'
-          : '';
+      ? 'Paused. Press Reconnect first.'
+      : waking && lost && !away
+        ? 'Connecting again. Try in a moment.'
+        : lost
+          ? ON && away !== 'dsp'
+            ? 'The car is offline.'
+            : 'The DSP is offline.'
+          : !live()
+            ? ''
+            : ro
+              ? 'This bench only reads. Start it with --write.'
+              : !dev && !gl
+                ? 'Still reading the preset from the DSP.'
+                : '';
 // The preset is about to change under this page: what is open belongs to the old one
 function leave() {
   if (uns) toast(`The preset was changed outside the app. The last changes to preset ${S.p + 1} were not saved in the DSP.`);
@@ -604,6 +604,8 @@ const flg = (u, x) => {
     return v;
   },
   isB = k => k.endsWith('b');
+// What goes to the bridge as text: one byte that says what it is, and JSON
+const tagged = (n, o) => Uint8Array.from([n, ...new TextEncoder().encode(JSON.stringify(o))]);
 let svS = '[[],[]]';
 function toSave() {
   const f = [],
@@ -619,7 +621,7 @@ function toSave() {
   if (s !== svS) {
     svS = s;
     // in the same line as the writes: it must not arrive before the ones it talks about
-    q.push(Object.assign(Uint8Array.from([253, ...new TextEncoder().encode(JSON.stringify({ k: 'sav', v: { p: S.p, f, u: n } }))]), { raw: true }));
+    q.push(Object.assign(tagged(253, { k: 'sav', v: { p: S.p, f, u: n } }), { raw: true }));
     pump();
   }
 }
@@ -667,7 +669,7 @@ for (const x of ['pagehide', 'visibilitychange'])
 function note(k, v) {
   if (live())
     try {
-      ws.send(Uint8Array.from([253, ...new TextEncoder().encode(JSON.stringify({ k, v }))]));
+      ws.send(tagged(253, { k, v }));
     } catch {}
 }
 // Names, speaker types, pairs, distances and the frequency of bands at 0 dB are not in the DSP: the bridge keeps them for every page
@@ -932,11 +934,8 @@ function got(w, by, qt) {
   }
   // The working memory cannot be read. The bridge saves what was only playing before it lets a page read the flash, so the two are the same but for a
   // solo or a "no EQ", which it tells (note lis)
-  if (qt) dev = frames(eff());
-  else if (mine) {
-    dev = frames(eff());
-    for (const [k, u] of frames(C())) if (!isB(k) && !sameF(fla.get(k), u)) dev.set(k, fla.get(k));
-  } else dev = frames(eff());
+  dev = frames(eff());
+  if (mine) for (const [k, u] of frames(C())) if (!isB(k) && !sameF(fla.get(k), u)) dev.set(k, fla.get(k));
   if (gl) {
     gl = false;
     if ($('#dlg').open) $('#dlg').close();

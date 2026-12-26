@@ -97,7 +97,11 @@ setInterval(() => {
     e.style.transform = g ? `scale(${k})` : `scaleX(${k})`;
   });
 }, 120);
-const hwv = () => S.hw.sub | (S.hw.knob ? 0x8000 : 0);
+// Which outputs the subwoofer level moves, and what the knob does: one word in the DSP
+const wrHw = () => {
+  const v = S.hw.sub | (S.hw.knob ? 0x8000 : 0);
+  wr(0xffe7, v & 255, v >> 8);
+};
 function grp(ids, f, v) {
   const m = ids.split(',').map(i => C().outs[i]),
     [lo, hi] = lim[f],
@@ -450,15 +454,13 @@ const A = {
   },
   subch(d) {
     S.hw.sub ^= 1 << +d.i;
-    const v = hwv();
-    wr(0xffe7, v & 255, v >> 8);
+    wrHw();
     save();
     render();
   },
   knob(d) {
     S.hw.knob = !!d.v;
-    const v = hwv();
-    wr(0xffe7, v & 255, v >> 8);
+    wrHw();
     save();
     render();
   },

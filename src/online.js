@@ -49,11 +49,7 @@ function tunned(u) {
   if (S.tab === 'setup') softR();
 }
 const tunTx = o => {
-  const j = new TextEncoder().encode(JSON.stringify(o)),
-    b = new Uint8Array(j.length + 1);
-  b[0] = 0xfb;
-  b.set(j, 1);
-  if (ws?.readyState === 1) ws.send(b);
+  if (ws?.readyState === 1) ws.send(tagged(0xfb, o));
 };
 function tunV(sec) {
   if (ON)

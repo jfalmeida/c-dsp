@@ -152,7 +152,7 @@ function tipFor(e) {
       ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
       : lost
         ? 'Stops waiting for the DSP. You can try everything, and nothing is sent.'
-      : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
+        : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';
   if (a === 'flag') return TF[k] || '';
