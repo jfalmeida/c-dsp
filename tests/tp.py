@@ -1,3 +1,5 @@
+# Run from the repository root: python3 tests/tp.py  (needs Playwright)
+# Every control has a description, and the descriptions show and hide as they should. MISSING lines are controls without one
 import os;os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)),'out'),exist_ok=True);PAGE='file://'+os.path.join(os.path.dirname(os.path.abspath(__file__)),'test.html')
 import asyncio
 from playwright.async_api import async_playwright

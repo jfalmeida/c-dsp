@@ -11,7 +11,7 @@ async def main():
     pos="JSON.stringify([...document.querySelectorAll('svg.car g.spk')].map(e=>e.getAttribute('aria-label')+'@'+e.querySelector('.dot').getAttribute('cx')+','+e.querySelector('.dot').getAttribute('cy')).filter(x=>/S|ub/.test(x)))"
     await g.click('#nav [data-v=tune]')
     await T("(change('x',c=>{c.mx[7][8].on=true;c.mx[7][9].on=true}),1)");await g.wait_for_timeout(300);print('Front S / Back S:',await g.evaluate(pos))
-    # his case: outputs 5 and 6 into one subwoofer
+    # outputs 5 and 6 into one subwoofer
     await T("(change('x',c=>{c.outs[8].role='none';c.outs[9].role='none';c.outs[4].name='Sub L';c.outs[5].name='Sub R';c.outs[4].role='sub';c.outs[5].role='sub'}),1)");await g.wait_for_timeout(300);print('Sub L / Sub R on 5 and 6:',await g.evaluate(pos),'| pair of 5 is',await T("other(4)"))
     await g.mouse.move(5,5);await g.screenshot(path='tests/out/sb.png');print(er);await b.close()
   finally:p.send_signal(2);p.wait()
