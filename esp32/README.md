@@ -2,12 +2,13 @@
 
 An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
-**State, December 2026: not tried on a real board yet.** The code was tested on a computer (the same app, the simulated DSP) and in the emulator of the ESP32-S3. The USB, the Wi-Fi and the true times are still to be seen on the board.
+**State, December 2026: half tried on a real board.** It started, with the PSRAM, opened its own network, joined the hotspot of a phone in 5 to 13 seconds and served the app. With 5 V on the cable it saw the DSP. Reading and writing presets from the board is still to be tried: that board broke first. The rest was tested on a computer (the same app, the simulated DSP) and in the emulator of the ESP32-S3.
 
 ## Cables
 
-- The USB port marked **USB** (GPIO 19 and 20) goes to the DSP. The other one, **COM** or **UART**, goes to a computer for the first install.
-- Whether the port gives 5 V to the DSP depends on the board. Measure it.
+- The port **COM** or **UART** goes to a computer for the first install.
+- The DSP does not go to the port marked **USB**: the DSP needs 5 V on the cable, and that port does not give them. It goes to a socket of its own, wired to GPIO19 (D-), GPIO20 (D+), 5 V and ground. Leave the port marked **USB** empty.
+- The whole board, with the power of the car: [docs/esp32-board.pdf](../docs/esp32-board.pdf). It is a plan, not built yet.
 
 ## Build
 

@@ -26,6 +26,7 @@ December 2026:
 | `esp32/` | The firmware of the ESP32-S3: how to build it, install it and set it up. |
 | `tests/` | The scripts used to check the app against the fake DSP. How to run them is in `tests/README.md`. |
 | `docs/usb-protocol.md` | Protocol notes: USB frames, addresses, reading a preset back, what the ESP32 must do. |
+| `docs/esp32-board.pdf` | The board for the car, hole by hole: parts, wires, and a page to print at real size. |
 | `docs/online-access.md` | Online access: how it works, how to set it up, the messages, what is safe. |
 | `docs/firmware-notes.md` | What the main board firmware does, command by command, the filters Dirac Live leaves in the DSP, and how Dirac Live reaches it over the network. |
 
@@ -42,6 +43,18 @@ python3 dsp_lab.py real --write
 `real` talks to the DSP through `dirac/usbhost`, which it builds the first time (it needs Apple's command line tools: `xcode-select --install`). `--helper` goes through the helper that ships inside the official plugin instead: slower, and without the Dirac filters. With `--write`, the bridge holds the volume to the limit set in the app (Setup, Limits; -10 dB until somebody changes it), and `--cap` can make it lower. Make the first writes with the amplifiers off.
 
 The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a configuration saved by the official plugin with nothing changed. The file is not in this repository. Without it the fake DSP starts empty, and the app shows `Go live` instead of reading a preset.
+
+## The board for the car
+
+Where each part and each wire goes, on a 71 x 94 mm perfboard (30 x 25 holes): a 12 V converter for the DSP, an isolated 5 V converter for the ESP32-S3, and a USB-C socket for the cable to the DSP. **This is a plan: it has not been built or measured yet.** To print it at real size: [docs/esp32-board.pdf](docs/esp32-board.pdf).
+
+![The parts, seen from above](docs/esp32-board-parts.png)
+
+![The wires, seen from below](docs/esp32-board-wires.png)
+
+- The DSP only sees a USB cable that carries 5 V, and the USB port of these ESP32 boards does not give them. So the DSP hangs from its own socket: GPIO19 is D-, GPIO20 is D+, and the 5 V come from the converter through a resettable fuse. Never 5 V on a GPIO.
+- The ground of the car and the ground of the 5 V are never joined on the board.
+- That socket always has 5 V. Only the DSP goes there, never a computer or a charger.
 
 ## How the app talks to the DSP
 
