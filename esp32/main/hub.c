@@ -8,6 +8,14 @@
 #include <time.h>
 #include <unistd.h>
 
+/* The clock of the waits. The ESP-IDF only has the real one for them, and that one goes on after a restart by itself, when the other starts from zero:
+   mixed, no wait would wait, and the watchdog would restart the device for ever */
+#ifdef ESP_PLATFORM
+#define WAIT_CLOCK CLOCK_REALTIME
+#else
+#define WAIT_CLOCK CLOCK_MONOTONIC
+#endif
+
 #define NW 1976
 #define VALUES (7 + 4 * NW)
 #define IDLE 10000   /* ms without pages until the USB is let go */
@@ -699,7 +707,7 @@ static void *run(void *x) {
             for (p = pages; p; p = p->next) fresh |= (open_ && !p->ready) || !p->told;
             if (!fresh && at > now) {
                 struct timespec t;
-                clock_gettime(CLOCK_MONOTONIC, &t);
+                clock_gettime(WAIT_CLOCK, &t);
                 int64_t ns = t.tv_nsec + (at - now) * 1000000;
                 t.tv_sec += ns / 1000000000, t.tv_nsec = ns % 1000000000;
                 pthread_cond_timedwait(&cv, &mu, &t);
@@ -745,11 +753,15 @@ static void *run(void *x) {
 
 /* ---- called by net.c and tunnel.c, with their own locks taken or not: nothing here waits for them */
 void hub_start(void) {
-    pthread_condattr_t a;
     pthread_t t;
+#ifdef ESP_PLATFORM
+    pthread_cond_init(&cv, NULL);
+#else
+    pthread_condattr_t a;
     pthread_condattr_init(&a);
-    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+    pthread_condattr_setclock(&a, WAIT_CLOCK);
     pthread_cond_init(&cv, &a);
+#endif
     pthread_create(&t, NULL, run, NULL);
 }
 void hub_stop(void) {
