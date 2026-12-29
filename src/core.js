@@ -988,8 +988,8 @@ const okMea = v =>
   v.c.length === 8 &&
   v.c.some(x => x) &&
   v.c.every(x => x === null || (Array.isArray(x) && x.length === MN && x.every(Number.isFinite)));
-// What a Dirac filter does to the level, in dB at the MF frequencies. The FIR and the biquads (b0 b1 b2 -a1 -a2) are in parallel: their outputs are added.
-// The FIR is kept last coefficient first. Seen on a real DSP: in a channel without correction each of the 31 has a single coefficient of 1/31
+// What a Dirac filter does to the level, in dB at the MF frequencies. The FIR is kept first coefficient first, and the biquads (b0 b1 b2 -a1 -a2),
+// whose outputs are added, carry on where it ends: they hear the input 640 samples later. Measured at the outputs of a real DSP on 29 December 2026
 function dresp(fir, iir) {
   const U = iir.filter(c => c.some(x => x));
   return MF.map(f => {
@@ -998,11 +998,13 @@ function dresp(fir, iir) {
       s = -Math.sin(w);
     let re = 0,
       im = 0;
-    for (const h of fir) {
-      const t = re * c - im * s + h;
+    for (let i = fir.length; i--; ) {
+      const t = re * c - im * s + fir[i];
       im = re * s + im * c;
       re = t;
     }
+    const lc = Math.cos(w * fir.length),
+      ls = -Math.sin(w * fir.length);
     for (const [b0, b1, b2, a1, a2] of U) {
       const c2 = c * c - s * s,
         s2 = 2 * s * c,
@@ -1011,8 +1013,10 @@ function dresp(fir, iir) {
         dr = 1 - a1 * c - a2 * c2,
         di = -a1 * s - a2 * s2,
         d = dr * dr + di * di;
-      re += (nr * dr + ni * di) / d;
-      im += (ni * dr - nr * di) / d;
+      const x = (nr * dr + ni * di) / d,
+        y = (ni * dr - nr * di) / d;
+      re += x * lc - y * ls;
+      im += x * ls + y * lc;
     }
     return 10 * Math.log10(re * re + im * im + 1e-30);
   });

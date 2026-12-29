@@ -249,7 +249,7 @@ def gain_db(q, f):
 
 
 def parallel(Q):
-    """Peaking filters one after the other, as a constant and one biquad each whose outputs are added: how Dirac keeps its filters."""
+    """Peaking filters one after the other, as a constant and one biquad each whose outputs are added."""
     P = [complex(q[3] / 2, math.sqrt(-q[4] - q[3] ** 2 / 4)) for q in Q]
     out = []
     for i, p in enumerate(P):
@@ -260,6 +260,18 @@ def parallel(Q):
                 r /= 1 - q[3] * z - q[4] * z * z
         out.append([2 * r.real, -2 * (r * p.conjugate()).real, 0.0, Q[i][3], Q[i][4]])
     return math.prod(q[2] / -q[4] for q in Q), out
+
+
+def carry_on(one, Q, n=640):
+    """The same sound as Dirac keeps it: a FIR with the first n samples of the response, and biquads that carry on from there."""
+    fir, out = [one] + [0.0] * (n - 1), []
+    for b0, b1, b2, a1, a2 in Q:
+        y = []
+        for k in range(n + 2):
+            y.append((b0 if k == 0 else b1 if k == 1 else b2 if k == 2 else 0.0) + (a1 * y[k - 1] if k else 0.0) + (a2 * y[k - 2] if k > 1 else 0.0))
+        fir = [x + v for x, v in zip(fir, y)]
+        out.append([y[n], y[n + 1] - a1 * y[n], 0.0, a1, a2])
+    return fir, out
 
 
 def flatten(V):
@@ -342,9 +354,9 @@ class Fake:
                 if c < len(A):  # one that suits the measurement of the project
                     iir = flatten(A[c])
                 one, iir = parallel(iir)
-                fir = [one] + [0.0] * 639
-                fir[24] = 0.0 if c < len(A) else 0.1 * (slot + 1)
-                w.update({b + 193 + k: fl(x) for k, x in enumerate(reversed(fir))})
+                fir, iir = carry_on(one, iir)
+                fir[24] += 0.0 if c < len(A) else 0.1 * (slot + 1)
+                w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
                 iir += [[0.0] * 5] * (30 - len(iir))
                 w.update({b + 12 + 5 * i + k: fl(x) for i, q in enumerate(iir) for k, x in enumerate(q)})
             self.dcache[slot] = w
