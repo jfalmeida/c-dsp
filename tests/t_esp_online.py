@@ -18,8 +18,8 @@ async def main():
             b = await p.chromium.launch(); T = lambda g, x: g.evaluate('x=>__t(x)', x); st = lambda g: g.evaluate("document.querySelector('#st')?.textContent||''"); live = lambda g, t=25: until(lambda: g.evaluate("(document.querySelector('#st')?.textContent||'').startsWith('Live')"), t)
             async def new(u): g = await (await b.new_context(viewport={'width': 1200, 'height': 800})).new_page(); await g.goto(u); return g
             async def sign(g, pw): await g.wait_for_url('**/signin*'); await g.fill('#pw', pw); await g.click('#in button')
-            A = await new('http://localhost:%d/' % E.PORT); ok('local page live', await live(A)); ok('  it shows the version', await T(A, "tn.fw") == '0.2.0')
-            async def put(host, pw): await T(A, "(tunTx({on:true,url:%s,pw:%s}),1)" % (json.dumps(host), json.dumps(pw)))
+            A = await new('http://localhost:%d/' % E.PORT); ok('local page live', await live(A)); ok('  it shows the version', await T(A, "tn.fw") == '0.3.0')
+            async def put(host, pw, old=''): await T(A, "(tunTx({on:true,url:%s,pw:%s,old:%s}),1)" % (json.dumps(host), json.dumps(pw), json.dumps(old)))
             await put(S, 'short'); ok('a short password is refused', await until(lambda: T(A, "tnE==='short'"))); await put('not an address', 'long enough yes'); ok('and a bad address', await until(lambda: T(A, "tnE==='url'")))
             await put('https://%s/' % S, ' correct horse '); ok('goes online', await until(lambda: T(A, "tn.st==='on'"), 20), await T(A, 'tn.st')); x = b''.join(open(os.path.join(E.K, f), 'rb').read() for f in os.listdir(E.K)); ok('  the password is not kept', b'horse' not in x)
             ok('  nor in the log', not any(k in E.get('/log')[1] for k in (b'horse', b'Bearer')))
@@ -29,7 +29,7 @@ async def main():
             await G.evaluate("new Promise(r=>{const w=new WebSocket('ws://'+location.host+'/ws');w.onopen=()=>{w.send(Uint8Array.from([0xfb,...new TextEncoder().encode('{\"on\":false}')]));setTimeout(()=>{w.close();r()},500)}})"); ok('  it cannot change the settings', await T(A, 'tn.on')); ok('Setup counts it', await until(lambda: T(A, 'tn.n===1')))
             c, x = E.get('/update', b'\xe9' + bytes(5000), Origin='http://localhost:%d' % E.PORT); ok('update without the password: no', c == 403); c, x = E.get('/update', b'\xe9' + bytes(5000), Origin='http://localhost:%d' % E.PORT, X_Pass='correct%20horse'); ok('  with it: yes', c == 200, c, x)
             q.kill(); ok('car gone: the page is told', await until(lambda: G.evaluate("document.querySelector('#st').textContent==='Car offline'"), 30)); q = E.bridge(); ok('  and it is back by itself', await live(G, 40)); ok('local page too', await live(A, 20))
-            await put(S, 'another horse'); ok('new password: the old page signs in again', await until(lambda: 'signin' in G.url, 15)); await sign(G, 'another horse'); ok('  and it works', await live(G))
+            await put(S, 'another horse', 'correct horse'); ok('new password: the old page signs in again', await until(lambda: 'signin' in G.url, 15)); await sign(G, 'another horse'); ok('  and it works', await live(G))
             K2 = tempfile.mkdtemp(); shutil.copy(os.path.join(E.K, 'tun'), K2); q2 = subprocess.Popen([E.BR, '8099', K2, os.path.join(E.HERE, 'test.html')], stdout=subprocess.DEVNULL); ok('a second bridge takes the place, and the first says so', await until(lambda: T(A, "tn.st==='other'"), 20)); q2.kill(); ok('  the first comes back when the other leaves', await until(lambda: T(A, "tn.st==='on'"), 60))
             await b.close()
     finally:

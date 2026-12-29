@@ -155,6 +155,10 @@ let up = false, // the bridge is there, and the DSP with it
 const live = () => up && ws?.readyState === 1;
 // Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
 const has = f => fly.some(x => x.b.some(f)) || q.some(f);
+// A write that makes an output play goes after all the others: by then it has its filters. In order of address it would play for a moment without them
+const opens = u => u[1] === 0x13 && u[0] === 9 && u[5] === 2 && !(u[6] | u[7] | u[8]) && ((u[3] << 8) | u[4]) >= 712 && ((u[3] << 8) | u[4]) < 1960 && (((u[3] << 8) | u[4]) - 712) % 104 === 0;
+const ordered = m => [...[...m].filter(x => !opens(x[1])), ...[...m].filter(x => opens(x[1]))];
+let fails = 0; // writes the DSP did not say yes to
 const isW = u => !u.raw && ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
 function tx(u) {
   if (!live()) return void u.cb?.(null);
@@ -226,6 +230,7 @@ function parcel(u) {
       continue;
     }
     f.cb?.(a);
+    if (bound(f) && !(a?.length === 1 && a[0] === 1)) fails++;
     if (a) rx(a);
     else if (f[1] === 8 && pl) repull(4);
     else if (isW(f)) missed = true;
@@ -619,7 +624,7 @@ function toSave() {
     n = [],
     x = (u, b) => bytes(flg(u, b)).replace(/ /g, '');
   if (dev && fla)
-    for (const [k, u] of frames(C()))
+    for (const [k, u] of ordered(frames(C())))
       if (!isB(k)) {
         if (uns && !sameF(fla.get(k), u)) f.push(x(u, 0xc0));
         if ((so.size || nq.size) && !sameF(dev.get(k), u)) n.push(x(u, 0xa0));
@@ -650,7 +655,7 @@ function commit() {
   if (!live() || !dev || !fla) return;
   const m = frames(C());
   let n = 0;
-  for (const [k, u] of m) {
+  for (const [k, u] of ordered(m)) {
     if (isB(k) || sameF(fla.get(k), u)) continue;
     tx(flg(u, 0xc0), true);
     fla.set(k, u);
@@ -733,9 +738,7 @@ function sync0() {
     w = 0;
   for (const [k, u] of n) if (!sameF(dev.get(k), u)) big++;
   const now = !(S.hold > 0) || big > 40;
-  // An output that starts to play goes last: by then it has its filters. In order of address it would play for a moment without them
-  const opens = ([k, u]) => k >= 712 && k < 1960 && (k - 712) % 104 === 0 && u[8] === 0 && u[5] === 2 && !sameF(dev.get(k), u);
-  for (const [k, u] of [...[...n].filter(x => !opens(x)), ...[...n].filter(opens)]) {
+  for (const [k, u] of ordered(n)) {
     const r = !sameF(dev.get(k), u),
       p = m.get(k);
     if (isB(k)) {
@@ -1360,6 +1363,15 @@ function golive() {
   if ($('#dlg').open) return;
   sendAll();
 }
+// After everything was sent: the sound comes back only when the DSP has said yes to all of it
+function sound(p) {
+  if (!live() || S.p !== p) return;
+  if (pend || has(isW)) return void setTimeout(() => sound(p), 100);
+  if (fails) return toast('The DSP did not confirm everything, so it stays muted. Send it again.');
+  S.mute = false;
+  tx(fr(0x17, 0));
+  head();
+}
 function sendAll() {
   if (!okDsp())
     return toast(
@@ -1378,15 +1390,13 @@ function sendAll() {
       S.mute = true;
       tx(fr(0x17, 1));
       const n = frames(C());
-      for (const u of n.values()) tx(u, true);
+      fails = 0;
+      for (const [, u] of ordered(n)) tx(u, true);
       dev = n;
       fla = new Map(n);
       uns = false;
       stamp();
-      if (!m) {
-        S.mute = false;
-        tx(fr(0x17, 0));
-      }
+      if (!m) sound(S.p);
       total = q.length;
       keep();
       render();

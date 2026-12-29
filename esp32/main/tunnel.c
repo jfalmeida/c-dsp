@@ -102,10 +102,19 @@ static void trim(const char *s, char *o, int max) {
     while (n && isspace((unsigned char)s[n - 1])) n--;
     snprintf(o, max, "%.*s", n, s);
 }
-/* {"on","url","pw"}. Returns what is wrong, or NULL */
-static const char *settings(const char *json) {
+static bool knows(const char *pw) {
+    char t[330], k[65];
+    trim(pw, t, sizeof t);
+    if (!*t) return false;
+    hexkey(t, S.host, k);
+    return !strcmp(k, S.key) || !strcmp(k, S.next);
+}
+/* {"on","url","pw","old"}. Returns what is wrong, or NULL. asked: it comes from a page, so another address or password needs the one in use (old),
+   once the server has taken it. Before that it may be a mistake nobody remembers. Forgotten: the button of the board */
+static const char *settings(const char *json, bool asked) {
     cJSON *j = cJSON_Parse(json), *on = cJSON_GetObjectItem(j, "on");
-    const char *u = cJSON_GetStringValue(cJSON_GetObjectItem(j, "url")), *w = cJSON_GetStringValue(cJSON_GetObjectItem(j, "pw")), *err = NULL;
+    const char *u = cJSON_GetStringValue(cJSON_GetObjectItem(j, "url")), *w = cJSON_GetStringValue(cJSON_GetObjectItem(j, "pw")),
+               *old = cJSON_GetStringValue(cJSON_GetObjectItem(j, "old")), *err = NULL;
     char t[160], host[100], pw[330], k[65];
     if (!on) { cJSON_Delete(j); return ""; }
     if (cJSON_IsTrue(on)) {
@@ -117,6 +126,7 @@ static const char *settings(const char *json) {
         if (!good_host(host)) err = "url";
         else if (letters && letters < 10) err = "short";
         else if (!letters && (strcmp(host, S.host) || !(S.key[0] || S.next[0]))) err = "pw";
+        else if (asked && S.key[0] && (letters || strcmp(host, S.host)) && !knows(old ? old : "")) err = "old";
         else {
             if (letters) hexkey(pw, host, k);
             pthread_mutex_lock(&mu);
@@ -168,7 +178,7 @@ bool tun_first(const char *host, const char *pw) {
     cJSON_AddStringToObject(j, "url", host);
     cJSON_AddStringToObject(j, "pw", pw);
     char *s = cJSON_PrintUnformatted(j);
-    const char *e = s ? settings(s) : "";
+    const char *e = s ? settings(s, false) : "";
     cJSON_free(s);
     cJSON_Delete(j);
     return !e;
@@ -210,7 +220,7 @@ static void changes(void) {
     todo = NULL;
     pthread_mutex_unlock(&mu);
     if (!s) return;
-    const char *e = settings(s);
+    const char *e = settings(s, true);
     if (e && *e) tell(NULL, e);
     else if (!e && !S.on) tell("off", NULL);
     memset(s, 0, strlen(s));

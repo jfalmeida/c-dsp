@@ -12,7 +12,8 @@ browser in the car --https/wss--> server (Cloudflare) <--wss-- ESP32 or dsp_lab.
 ```
 - The bridge (the ESP32, or `dsp_lab.py`) connects outwards and stays connected. No port to open.
 - **Local and online at the same time.** Setup, Online access: "Local only" or "Local and online". The local address always works.
-- **One password, chosen in the app** on the local page. The bridge keeps a key made from it, never the password. Nothing to fill in at Cloudflare.
+- **One password, chosen in the app** on the local page. The bridge keeps a key made from it, never the password. Nothing to fill in at Cloudflare. Once the server has taken it, another password or another address asks for the one in use. Forgotten: hold BOOT on the ESP32, or delete `tunnel.json`.
+- The local page only opens at an address, a name without dots, or a name of the local network (`.local`, `.lan`, `.home`, `.internal`). A name from the internet that points there is refused.
 - The server (`server/worker.js`) checks who comes in, counts the pages and passes messages on. Every rule about the DSP is in the bridge, so the app behaves the same both ways.
 - With no bridge or no DSP, the page says "Car offline" or "DSP offline", refuses changes and says why. Nothing is queued. When it is back, the page reads what is in the DSP.
 - Addresses: `/` the app, `/signin` the password, `/test` measures the link.
@@ -27,7 +28,7 @@ browser in the car --https/wss--> server (Cloudflare) <--wss-- ESP32 or dsp_lab.
 Do step 4 right after step 2: the server takes the password of the first bridge that shows up. If somebody gets there first, or the password is lost together with the bridge, delete the Worker and start again. To change bridge (from the computer to the ESP32), type the same password in the new one: the newest keeps the place.
 
 ## Your own domain
-In Cloudflare, in the account that has the domain: the Worker, Settings, Domains & Routes, Add, Custom Domain. Then change the address in the app's Setup and type the password (the same or another). The key depends on the address, so the bridge goes to the old address with the old key, hands over the new one and moves. The old address has to be up at that moment, and the password stops working there afterwards.
+In Cloudflare, in the account that has the domain: the Worker, Settings, Domains & Routes, Add, Custom Domain. Then change the address in the app's Setup and type the password (the same or another), and the one in use. The key depends on the address, so the bridge goes to the old address with the old key, hands over the new one and moves. The old address has to be up at that moment, and the password stops working there afterwards.
 
 ## Protocol between the bridge and the server
 - `GET /car` with `Authorization: Bearer <key>`. Key = PBKDF2-SHA256 of the password (trimmed, NFC), 50,000 rounds, salt `c-dsp ` + the address of the server in lower case, 32 bytes in hex.

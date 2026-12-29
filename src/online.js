@@ -48,6 +48,7 @@ function tunned(u) {
         url: 'This does not look like the address of a server.',
         short: 'The password needs at least 10 characters.',
         pw: 'Choose a password first.',
+        old: 'That is not the password in use. Nothing was changed.',
       }[tnE] || 'Not saved.',
     );
   if (m.on) tnO = false;
@@ -73,7 +74,7 @@ function tunV(sec) {
       .map(([v, t, h]) => `<button data-a="tun" data-v="${v}" data-tip="${h}" aria-pressed="${!!on === !!v}">${t}</button>`)
       .join(
         '',
-      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div><button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again by itself.', other: 'Another device with the same password is online in place of this one. This one comes back when it leaves.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
+      )}</div>${on ? `<form id="tf" class="tunf"><div class="f"><label for="tu">Server address</label><input id="tu" value="${esc(tn.host)}" placeholder="c-dsp.your-name.workers.dev" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="The address Cloudflare gave to your server."></div><div class="f"><label for="tp">Password</label><input id="tp" maxlength="80" placeholder="${tn.set ? 'Set. Type a new one to change it' : 'At least 10 characters'}" autocapitalize="off" autocomplete="off" spellcheck="false" data-tip="Choose it here. A browser that comes from the internet asks for it once."></div>${tn.set ? '<div class="f"><label for="to">Password in use</label><input id="to" type="password" maxlength="80" autocapitalize="off" autocomplete="off" data-tip="Only to change the address or the password."></div>' : ''}<button class="b pri" type="submit" data-tip="Saves the address and the password in the car, and connects.">Save</button></form>` : ''}<p class="note" role="status">${!tn.on ? (on ? 'Not online yet.' : '') : { on: `Online at <strong>${esc(tn.host)}</strong>. ${tn.n ? `${tn.n} page${tn.n > 1 ? 's' : ''} open from there.` : 'No page open from there.'}`, wait: 'Connecting to the server.', key: 'The server does not accept this password. Type the one you chose the first time.', many: 'Too many wrong passwords. It tries again by itself.', other: 'Another device with the same password is online in place of this one. This one comes back when it leaves.', none: 'The server does not answer. Check the address and the internet connection.' }[tn.st] || ''}</p>`;
   return sec(
     'Online access',
     'Opens the app from any network, through a server on the internet. The browser in the Tesla needs this, because it refuses local addresses.',
@@ -148,6 +149,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const u = $('#tu').value.trim(),
     pw = $('#tp').value.trim().normalize('NFC');
+  const old = ($('#to')?.value || '').trim().normalize('NFC');
   document.activeElement?.blur();
-  tunTx({ on: true, url: u, pw });
+  tunTx({ on: true, url: u, pw, old });
 });

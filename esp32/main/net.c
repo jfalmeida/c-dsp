@@ -135,6 +135,19 @@ static void update_done(Conn *c) {
     const char *bad = p_update_end();
     text(c, bad ? "400 Bad Request" : "200 OK", bad ? bad : "ok");
 }
+/* A site can give its own name to the address of this device, and then a browser takes the two for the same. So only what no site can be:
+   an address, a name without dots, or one of the local network */
+static bool our_name(const char *host) {
+    static const char *const END[] = {".local", ".lan", ".home", ".home.arpa", ".internal"};
+    char s[200];
+    snprintf(s, sizeof s, "%s", host);
+    if (*s == '[') return true;
+    s[strcspn(s, ":")] = 0;
+    int n = strlen(s);
+    if (strspn(s, "0123456789.") == (size_t)n || !strchr(s, '.')) return true;
+    for (int i = 0; i < 5; i++) { int k = strlen(END[i]); if (n > k && !strcasecmp(s + n - k, END[i])) return true; }
+    return false;
+}
 static void request(Conn *c, char *h, int hn) { /* h ends in 0; what came after it starts at hn */
     char method[8] = "", path[200] = "", a[200], b[200], v[200];
     sscanf(h, "%7s %199s", method, path);
@@ -144,6 +157,7 @@ static void request(Conn *c, char *h, int hn) { /* h ends in 0; what came after 
     bool same = o && !strcmp(o + 2, b), post = !strcmp(method, "POST");
     header(h, "Content-Length", v, sizeof v);
     int len = atoi(v);
+    if (!net_setup && !our_name(b)) return text(c, "403 Forbidden", "Open the app at its address on the local network.");
     if (post && !same) return text(c, "403 Forbidden", "No.");
     if (net_setup && !post && strcmp(path, "/") && strcmp(path, "/scan")) /* phones ask for some address to see if there is internet: this opens the page */
         return answer(c, "302 Found", "text/plain", "Location: http://192.168.4.1/\r\n", "", 0);

@@ -29,6 +29,7 @@ struct Page {
     Msg *in, *last;
     int count;
     int sec, pos;    /* where it is in the copy of the preset it is reading. sec 0: not reading */
+    bool shaky;      /* a write of it did not get there, and it has not read the preset again: it can make no output play */
 };
 typedef struct { Page *who; u8 f[64]; } Pend;
 typedef struct { Pend *v; int n, max; } List;
@@ -101,6 +102,11 @@ static bool allowed(const u8 *f) {
     return false;
 }
 static bool bound(const u8 *f) { return f[1] == 0x13 || f[1] == 0x30 || f[1] == 0x19 || (f[1] == 4 && f[3] >= 0xC8 && f[3] <= 0xD7); }
+/* A write that makes an output play. It goes after the ones with its filters, and never when one of those did not get there */
+static bool opens(const u8 *f) {
+    int a = f[3] << 8 | f[4];
+    return f[1] == 0x13 && f[0] == 9 && a >= 712 && a < 1960 && !((a - 712) % 104) && f[5] == 2 && !f[6] && !f[7] && !f[8];
+}
 static bool to_flash(const u8 *f) { return ((f[1] == 0x13 || f[1] == 0x30) && !(f[2] & 0x20)) || f[1] == 0x19; }
 
 static void add(Buf *b, const void *d, int n) {
@@ -386,12 +392,70 @@ static int sure(const u8 *f, u8 *rep) {
     return n;
 }
 /* The power of the car can go at any moment, also half way through saving. So the list of what is about to be written to the flash of the DSP is kept
-   here first ("j<preset>"), and what was left undone is done when that preset is in use again */
-static void journal(const Buf *b) {
+   here first ("j<preset>": the stamp the preset has, and the writes), and what was left undone is done when that preset is in use again. A write
+   leaves the list as soon as it gets there, or when a newer one to the same place does. With another stamp in the DSP, somebody else changed the
+   preset meanwhile (the official plugin, the computer): the list is old, and is thrown away */
+static u8 owe[24004];
+static bool owed[4] = {true, true, true, true}; /* there may be a list */
+static int words(const u8 *f) { return f[1] == 0x19 ? 1 : f[1] == 0x30 ? (f[0] - 7) / 4 : (f[0] - 5) / 4; }
+static bool clash(const u8 *f, const u8 *g) {
+    int a = f[3] << 8 | f[4], b = g[3] << 8 | g[4];
+    return (f[1] == 0x19) == (g[1] == 0x19) && a < b + words(g) && b < a + words(f);
+}
+static int owe_get(int p) {
     char k[3];
-    if (preset < 0) return;
-    key(k, 'j', preset);
-    p_put(k, b ? b->b : NULL, b ? b->n : 0);
+    int n = 0;
+    key(k, 'j', p);
+    if (owed[p] && (n = p_get(k, owe, sizeof owe)) < 5) owed[p] = false, n = 0;
+    return n;
+}
+static void owe_put(int p, int n) {
+    char k[3];
+    key(k, 'j', p);
+    owed[p] = n > 4;
+    p_put(k, n > 4 ? owe : NULL, n > 4 ? n : 0);
+}
+static int without(int n, const u8 *f) {
+    for (int i = 4; i < n;) {
+        int k = owe[i] + 1;
+        if (i + k > n) return i;
+        if (clash(owe + i, f)) memmove(owe + i, owe + i + k, n - i - k), n -= k; else i += k;
+    }
+    return n;
+}
+static bool stamp_of(int p, u8 *o) {
+    u8 r[64];
+    if (ask(F(5, 5, 0xFF, 0xC8 + 4 * p, 4), r) < 8) return false;
+    memcpy(o, r + 4, 4);
+    return true;
+}
+/* about to be written */
+static void journal(const Buf *b) {
+    u8 st[4];
+    if (preset < 0 || !stamp_of(preset, st)) return;
+    int n = owe_get(preset);
+    if (!n || memcmp(owe, st, 4)) n = 4;
+    memcpy(owe, st, 4);
+    for (int i = 0; i < b->n; i += b->b[i] + 1) {
+        const u8 *f = b->b + i;
+        n = without(n, f);
+        if (n + f[0] + 1 > (int)sizeof owe) continue;
+        memcpy(owe + n, f, f[0] + 1);
+        n += f[0] + 1;
+    }
+    owe_put(preset, n);
+}
+/* what got to the flash of preset p, in the order it did, its stamp too */
+static void paid(int p, const Buf *b) {
+    if (p < 0 || !b->n) return;
+    int n = owe_get(p);
+    if (!n) return;
+    for (int i = 0; i < b->n; i += b->b[i] + 1) {
+        const u8 *f = b->b + i;
+        if (to_flash(f)) n = without(n, f);
+        else if (f[1] == 4 && f[3] == 0xC8 + 4 * p) memcpy(owe, f + 4, 4);
+    }
+    owe_put(p, n);
 }
 static bool stamp(Buf *done) {
     u8 r[4], x[64];
@@ -403,15 +467,21 @@ static bool stamp(Buf *done) {
     return true;
 }
 static void finish(void) { /* the preset in use is known */
-    static u8 b[24000];
-    char k[3];
-    int i = 0, n, all = 0, good = 0;
-    u8 x[64], g[64];
-    if (preset < 0) return;
-    key(k, 'j', preset);
-    if ((n = p_get(k, b, sizeof b)) < 1) return;
-    for (const u8 *f; (f = frame(b, n, &i)); all++) {
+    static u8 b[sizeof owe];
+    int n, all = 0, good = 0;
+    u8 x[64], g[64], st[4];
+    if (preset < 0 || !(n = owe_get(preset)) || !stamp_of(preset, st)) return;
+    if (memcmp(owe, st, 4)) {
+        bad("a save cut by the power was not finished: preset %d was changed by something else", preset + 1);
+        return owe_put(preset, 0);
+    }
+    memcpy(b, owe, n);
+    for (int k = 0; k < 2; k++) for (int i = 4; i < n && i + b[i] < n; i += b[i] + 1) { /* what makes an output play goes last */
+        const u8 *f = b + i;
+        if (opens(f) != k) continue;
+        all++;
         if (!allowed(f) || !to_flash(f)) { good++; continue; }
+        if (k && good < all - 1) break;
         memcpy(g, f, f[0] + 1);
         if (g[1] != 0x19) g[2] = 0x80; /* to what plays too: the DSP loaded the flash as it was */
         if (sure(seal(g), x) >= 0) good++;
@@ -420,7 +490,7 @@ static void finish(void) { /* the preset in use is known */
     bad("a save cut by the power was finished: %d of %d", good, all);
     if (good < all) return; /* tried again the next time */
     drop(preset);
-    if (stamp(NULL)) journal(NULL);
+    if (stamp(NULL)) owe_put(preset, 0);
 }
 /* end: nobody is left, so also take out a solo or a "no EQ", not to leave the car with one speaker playing */
 static void save_pending(bool end) {
@@ -439,13 +509,15 @@ static void save_pending(bool end) {
     doubt = false;
     for (int i = 0; i < unsaved.n; i++) add(&all, unsaved.v[i].f, unsaved.v[i].f[0] + 1), nf++;
     if (nf) journal(&(Buf){all.b + from, all.n - from, 0});
-    int i = 0, bad = 0;
-    for (const u8 *f; (f = frame(all.b, all.n, &i));) {
-        if (sure(f, r) < 0) { bad++; continue; }
+    int miss = 0;
+    for (int k = 0; k < 2; k++) for (int i = 0; i < all.n; i += all.b[i] + 1) {
+        const u8 *f = all.b + i;
+        if (opens(f) != k || (k && miss)) continue;
+        if (sure(f, r) < 0) { miss++; continue; }
         wrote(f);
         add(&done, f, f[0] + 1);
     }
-    if (nf && stamp(&done) && !bad) journal(NULL);
+    if (nf) stamp(&done), paid(preset, &done);
     copy_to(NULL, &done);
     free(all.b);
     free(done.b);
@@ -476,8 +548,10 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     if ((f[1] == 8 && f[2] == 1) || f[1] == 0x25) save_pending(false); /* before anyone reads the flash, or the DSP does */
     if (f[1] == 8) {
         int n = reading(f, p, rep);
-        if (n > 0) return n;
+        if (n > 0) { if (f[2] == 1) p->shaky = false; return n; }
     }
+    if (p && f[1] == 8 && f[2] == 1) p->shaky = false; /* it reads the preset again: from here on it knows what is there */
+    if (p && p->shaky && opens(f)) return -1;
     if (to_flash(f)) soil();
     int n = f[1] == 0x25 ? change(f, rep) : ask(f, rep);
     if (f[1] == 5 && f[2] == 0xFF && f[3] == 0xD8 && n > 4 && (rep[4] & 3) != preset) {
@@ -487,7 +561,10 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     }
     if (reads(f[1])) return n;
     if (n < 0) doubt = true;
-    if (n < 0 || (bound(f) && !(n == 1 && rep[0] == 1))) drop_all(); /* not known what the flash holds now */
+    if (n < 0 || (bound(f) && !(n == 1 && rep[0] == 1))) {
+        if (p && bound(f)) p->shaky = true;
+        drop_all();
+    } /* not known what the flash holds now */
     if (n < 0) { /* nobody knows if it got there: everyone reads the preset again */
         memcpy(w, F(3, 7, 2), 4);
         return -1;
@@ -499,37 +576,37 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
 }
 /* FC, 2 bytes with a number, the preset its writes are for (FF: any), frames. Answered once, always */
 static void parcel(Page *p, const u8 *d, int n) {
-    Buf out = {0}, done = {0}, list = {0};
+    Buf out = {0}, done = {0}, list = {0}, got = {0};
     u8 rep[64], w[64];
     int i = 4, miss = 0, saves = 0;
-    bool any = false, other = false, all = true, here = true;
+    bool any = false, other = false, here = true;
     const u8 *f;
     add(&out, d, 3);
     while ((f = frame(d, n, &i))) {
         any |= bound(f);
         here &= f[1] != 0x25; /* what comes after a change of preset is not for this one */
-        if (here && allowed(f) && (f[1] == 0x13 || f[1] == 0x30) && f[2] == 0xC0) add(&list, f, f[0] + 1), saves++;
+        if (here && allowed(f) && to_flash(f)) add(&list, f, f[0] + 1), saves++;
     }
     if (d[3] < 4 && any) {
         one(F(5, 5, 0xFF, 0xD8, 1), p, rep, w);
         other = preset != d[3];
     }
-    if (saves > 1 && !other && preset >= 0 && list.n < 24000) journal(&list); else saves = 0;
+    if (saves > 1 && !other) journal(&list);
     for (i = 4; (f = frame(d, n, &i));) {
         if (other && bound(f)) { add(&out, "\1\xfe", 2); continue; }
-        if (f[1] == 0x25 && saves) { if (all) journal(NULL); saves = 0; }
+        if (f[1] == 0x25) paid(preset, &got), got.n = 0;
         int k = miss > 2 ? -1 : one(f, p, rep, w);
         miss = k < 0 ? miss + 1 : 0;
         u8 z = k < 0 ? 0 : k;
-        if (k < 0 && to_flash(f)) all = false;
         add(&out, &z, 1);
         if (k > 0) add(&out, rep, k);
         if (w[0]) add(&done, w, w[0] + 1);
+        if (w[0] && bound(w) && z == 1 && rep[0] == 1) add(&got, w, w[0] + 1);
     }
-    if (saves && all) journal(NULL);
+    paid(preset, &got);
     say(p, out.b, out.n);
     copy_to(p, &done);
-    free(out.b), free(done.b), free(list.b);
+    free(out.b), free(done.b), free(list.b), free(got.b);
 }
 /* F8, from, to. Down goes at once; up goes in steps, here and not in the page, so that a slow or lost link cannot make a jump */
 static void set_volume(Page *p, int a, int b) {
@@ -689,6 +766,7 @@ static void work(Page *p, Msg *m) {
     else if (d[0] < 0xF0) for (int i = 0; (f = frame(d, m->n, &i));) {
         int n = one(f, p, rep, w);
         if (n > 0) say(p, rep, n);
+        if (w[0] && bound(w) && n == 1 && rep[0] == 1) paid(preset, &(Buf){w, w[0] + 1, 0});
         if (w[0]) copy_to(p, &(Buf){w, w[0] + 1, 0});
     }
 }

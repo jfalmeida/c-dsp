@@ -166,6 +166,12 @@ def allowed(f):
     return f[1] != 4 or f[0] == {0xFFE7: 6, 0xFF80: 6, 0xFF86: 6, 0xFFC8: 8, 0xFFCC: 8, 0xFFD0: 8, 0xFFD4: 8}.get(f[2] << 8 | f[3])
 
 
+def opens(f):
+    """A write that makes an output play. It goes after the ones with its filters, and never when one of those did not get there."""
+    a = f[3] << 8 | f[4] if len(f) == 10 and f[1] == 0x13 else 0
+    return 712 <= a < 1960 and not (a - 712) % 104 and f[5:9] == b"\2\0\0\0"
+
+
 def is_write(f):
     return f[1] not in READS
 
@@ -901,6 +907,7 @@ class Page:
         self.task.cancel()
         self.hub.clients.discard(self.send)
         self.hub.apps.discard(self.send)
+        self.hub.shaky.discard(self.send)
 
     def gone(self):
         """The page closed. The last thing a page does is send its changes to be saved: they are here, waiting their turn, and are done first."""
@@ -938,6 +945,7 @@ class Hub:
         self.projects = Projects(None)
         self.turn = asyncio.Lock()  # one page at a time: a batch is not mixed with the frames of another page
         self.locals, self.tunnel, self.dirac = set(), Tunnel(self), Dirac(self)
+        self.shaky = set()  # pages with a write that did not get there, until they read the preset again: they can make no output play
         os.makedirs(LOGS, exist_ok=True)
         for old in sorted(glob.glob(os.path.join(LOGS, "*.jsonl")))[:-20]:
             os.remove(old)
@@ -1232,12 +1240,16 @@ class Hub:
         if not now or len(now) < 5 or now[4] & 3 != self.preset:
             self.unsaved, self.undo = {}, {}
             return print("usb     %d unsaved changes lost: %s" % (len(fs), "the preset is another one now" if now else "the DSP does not answer"))
-        done = []
+        done, missed = [], False
         if self.doubt:  # a change without an answer: it may have never got to what plays, so it is not only saved
             fs = [seal([*f[:2], 0x80, *f[3:-1]]) for f in fs]
         self.doubt = False
-        for f in us + fs + ([seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])] if fs else []):
+        # what makes an output play goes last, and only if the rest got there. The same in esp32/main/hub.c
+        for f in sorted(us + fs, key=opens) + ([seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])] if fs else []):
+            if missed and opens(f):
+                continue
             if not await self.sure(f):
+                missed = True
                 print("usb     the DSP did not accept %s" % describe(f))
                 continue
             self.wrote(f)
@@ -1301,8 +1313,14 @@ class Hub:
         rep = await self.reading(f, page) if f[1] == 0x08 and who != "plugin" else None
         if rep is not None:
             if f[2] == 1:
+                self.shaky.discard(page)
                 self.note(who, f, rep, "from the copy kept here")
             return rep, None
+        if f[1] == 0x08 and f[2] == 1:
+            self.shaky.discard(page)
+        if page in self.shaky and opens(f):
+            self.note(who, f, None, "STOPPED: a write before it did not get there")
+            return None, None
         if who == "plugin" and is_write(f) and f[1] in (0x13, 0x30, 0x19):
             self.copies, self.fill = {}, None
         self.soil(f)
@@ -1325,6 +1343,8 @@ class Hub:
         if rep is None or f[1] in (0x13, 0x30, 0x19, 0x04) and rep != b"\1":  # not known what the flash holds now
             self.copies, self.fill = {}, None
             self.to_disk()
+            if who != "plugin" and self.bound(f):
+                self.shaky.add(page)
         if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
             self.doubt = True
             return None, seal([3, 7, 2])
@@ -1514,6 +1534,9 @@ class Hub:
             return w.close()
         path = head.split(" ")[1]
         h = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in head.split("\r\n")[1:])}
+        if not our_name(h.get("host", "")):
+            w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return w.close()
         if path == "/ws" and "sec-websocket-key" in h:
             if h.get("origin", "").split("//")[-1] != h.get("host"):
                 w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -1594,6 +1617,13 @@ class Hub:
 
 
 # ---------- Online access: pages that come through the server on the internet (server/worker.js) ----------
+def our_name(host):
+    """A site can give its own name to the address of this computer, and then a browser takes the two for the same. So only what no site can be:
+    an address, a name without dots, or one of the local network. The same in esp32/main/net.c"""
+    s = host.lower() if host.startswith("[") else host.lower().split(":")[0]
+    return s.startswith("[") or not s.strip("0123456789.") or "." not in s or s.endswith((".local", ".lan", ".home", ".home.arpa", ".internal"))
+
+
 class Tunnel:
     """Goes out to the server and stays there, so there is no port to open. Binary messages start with 2 bytes, the number of the page.
     What the server is told is a key made from the password, never the password. The ESP32 has to do the same."""
@@ -1629,6 +1659,13 @@ class Tunnel:
     def here(host):
         return host.rsplit(":", 1)[0] in ("localhost", "127.0.0.1")
 
+    @staticmethod
+    def made(pw, host):
+        return hashlib.pbkdf2_hmac("sha256", pw.encode(), b"c-dsp " + host.encode(), 50000).hex()
+
+    def knows(self, pw):
+        return bool(pw.strip()) and self.made(unicodedata.normalize("NFC", pw.strip()), self.host) in (self.key, self.next)
+
     def settings(self, d, send):
         try:
             v = json.loads(d.decode())
@@ -1643,12 +1680,15 @@ class Tunnel:
                 return send(self.status("short"))
             if not pw and (host != self.host or not (self.key or self.next)):
                 return send(self.status("pw"))
+            # another address or password needs the one in use, once the server has taken it. Forgotten: delete tunnel.json
+            if self.key and (pw or host != self.host) and not self.knows(str(v.get("old", ""))):
+                return send(self.status("old"))
             if host != self.host:
                 if self.key:
                     self.old = [self.host, self.key]
                 self.host, self.key, self.next = host, None, None  # a key only works with the address it was made for
             if pw:
-                k = hashlib.pbkdf2_hmac("sha256", pw.encode(), b"c-dsp " + host.encode(), 50000).hex()
+                k = self.made(pw, host)
                 self.next = k if k != self.key else None
         self.on = on
         self.save()
