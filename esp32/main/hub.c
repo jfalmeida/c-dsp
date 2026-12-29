@@ -184,6 +184,31 @@ static int ask(const u8 *f, u8 *rep) {
     return n;
 }
 
+/* Command 25 with 2 at the end loads the preset, and answers FF if it could not. Once more then, and if not, nobody knows what plays */
+static int change(const u8 *f, u8 *rep) {
+    int n = ask(f, rep);
+    if (n == 1 && rep[0] == 0xFF) n = ask(f, rep);
+    return n == 1 && rep[0] == 0xFF ? -1 : n;
+}
+/* Is what plays the preset the DSP says it is on? Another program may have changed only the number. The delays and polarities of the outputs tell,
+   because nothing here changes them only to listen. If it is not, load the preset. No answer: nothing to go by */
+static void true_preset(void) {
+    u8 a[64], b[64];
+    if (ask(F(5, 5, 0xFF, 0xD8, 1), a) < 5) return;
+    int p = a[4] & 3;
+    if (ask(F(4, 0x38, 0, 0), a) < 7) return;
+    uint32_t at = a[4] << 16 | a[5] << 8 | a[6];
+    for (int o = 0; o < 12; o++) {
+        int w = 712 + 104 * o + 9;
+        uint32_t k = at + 4 * w;
+        if (ask(F(5, 0x14, w >> 8, w, 5), a) < 24 || ask(F(6, 0x3D, k >> 16, k >> 8, k, 20), b) < 25) return;
+        if (!memcmp(a + 4, b + 5, 4) && !memcmp(a + 20, b + 21, 4)) continue;
+        bool good = change(F(4, 0x25, p, 2), a) > 0;
+        bad("it was playing another preset than %d: %s", p + 1, good ? "loaded" : "it could not be loaded");
+        return;
+    }
+}
+
 /* ---- copies of the presets. A copy only counts while its stamp is the one in the DSP. Kept without power: the blob "c<preset>", and beside it "s<preset>"
    with the same stamp, which goes away before anything is saved in that preset */
 static void key(char *k, char c, int p) { k[0] = c, k[1] = '0' + p, k[2] = 0; }
@@ -446,6 +471,7 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
         f[2] = v;
         seal(f);
     }
+    if (f[1] == 0x25 && f[0] == 4 && !f[3]) { f[3] = 2; seal(f); } /* a page from before 29 December 2026: it changed the number and not the sound */
     if (f[1] == 0x42 && f[2] < cap_v()) { f[2] = cap_v(); seal(f); }
     if ((f[1] == 8 && f[2] == 1) || f[1] == 0x25) save_pending(false); /* before anyone reads the flash, or the DSP does */
     if (f[1] == 8) {
@@ -453,7 +479,7 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
         if (n > 0) return n;
     }
     if (to_flash(f)) soil();
-    int n = ask(f, rep);
+    int n = f[1] == 0x25 ? change(f, rep) : ask(f, rep);
     if (f[1] == 5 && f[2] == 0xFF && f[3] == 0xD8 && n > 4 && (rep[4] & 3) != preset) {
         if (preset >= 0) unsaved.n = undo.n = 0; /* changed at the knob or the remote: the DSP has loaded the flash of the new one */
         preset = rep[4] & 3;
@@ -725,6 +751,7 @@ static void *run(void *x) {
             open_ = p_usb_open();
             if (open_) p_log("the DSP is there");
             if (open_ && noise) { u8 r[64]; if (sure(F(3, 0x45, 0x1C), r) >= 0) noise = false; }
+            if (open_) true_preset();
             retry = p_ms() + 1000;
         }
         for (p = pages; p; p = p->next) if (!p->gone) {
