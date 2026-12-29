@@ -28,6 +28,7 @@ async def main():
     for nm,w,h in(('tesla',1200,780),('phone',390,800)):
       c=await b.new_context(viewport={'width':w,'height':h});g=await c.new_page();er=[];g.on('pageerror',lambda e:er.append(str(e)));g.set_default_timeout(4000)
       await g.route_web_socket('ws://minidsp.local/ws',srv);await g.goto(PAGE);await g.wait_for_timeout(300)
+      await g.evaluate("__t('(S.cfg=[oldTune(),newBase(),blank(),blank()],render(),1)')")
       T=lambda x:g.evaluate('x=>__t(x)',x);nav=lambda k:g.click(f'#nav [data-v={k}]')
       async def drag(q,dx,dy=0):
         await g.locator(q).first.scroll_into_view_if_needed();x=await g.locator(q).first.bounding_box();X,Y=x['x']+x['width']/2,x['y']+x['height']/2
@@ -47,7 +48,7 @@ async def main():
       await g.click('[aria-label="Solo Tw L"]');await g.click('[aria-label="Solo Mid L"]');await g.click('[data-a=nqall]');print('chip',await g.inner_text('#lst'));await g.click('#lst');print(await g.is_hidden('#lst'))
       await nav('signal');await g.click('#w-d1');await g.select_option('#at','mx.1.10');print('route',await T('C().mx[1][10].on'));await g.click('[aria-label="Disconnect Output11"]');print(await T('C().mx[1][10].on'))
       await g.click('#w-i8');await g.select_option('#abs','ins.4');print('bass',await T('C().ins[4].on'));print('round trip',await T("(()=>{const x=toXML(C());return toXML(fromXML(x))===x})()"))
-      await nav('setup');await g.click('[data-a=rst][data-w=n]');await g.click('#dy');await g.set_input_files('#fx',XML);await g.wait_for_timeout(1200);
+      await nav('setup');await T("(change('x',()=>(S.cfg[S.p]=newBase())),1)");await g.set_input_files('#fx',XML);await g.wait_for_timeout(1200);
       if await T("$('#dlg').open"):await g.click('#dy')
       print('opened',await T('[C().name,C().outs[0].hp.f]'))
       if nm=='tesla':

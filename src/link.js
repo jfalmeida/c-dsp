@@ -5,11 +5,26 @@ const $ = s => document.querySelector(s),
   nf = (v, d = 1) => (+(+v).toFixed(d)).toString().replace('-', '−'),
   hz = f => (f >= 1000 ? nf(f / 1000, 2) + ' kHz' : nf(f, 0) + ' Hz'),
   hs = f => (f >= 1000 ? nf(f / 1000, 2) + 'k' : nf(f, 0));
-const empt = n => Object.assign(blank(), { name: n }),
-  HW = { sub: 0x300, knob: false, rem: 4, off: 3, fw: '', dg: [], dd: [] };
+const HW = { sub: 0x300, knob: false, rem: 4, off: 3, fw: '', dg: [], dd: [] };
+// BR: this page came from a bridge, here or on the internet, so there is a DSP to wait for. Without one the app is a simulation
+const BR = document.documentElement.dataset.online !== undefined || location.protocol === 'http:';
+// What is on each input and output until somebody says otherwise in Setup. The warning about a tweeter needs to know which they are
+const INS = [['in F L', 'Front L'], ['In F R', 'Front R'], ['In R L', 'Rear L'], ['In R R', 'Rear R']],
+  OUTS = [['Tw L', 'tw'], ['Tw R', 'tw'], ['Mid L', 'mid'], ['Mid R', 'mid'], ['Wf L', 'wf'], ['Wf R', 'wf'], ['RF L', 'rear'], ['RF R', 'rear'], ['Front S', 'sub'], ['Back S', 'sub']];
+// A preset nobody has read yet: no tuning, everything muted. of: the names somebody already gave it
+function unread(p, of) {
+  const c = blank();
+  c.name = 'Preset ' + (p + 1);
+  INS.forEach(([name, dn], i) => Object.assign(c.ins[i], { name, dn, lh: i ^ 1, ll: i ^ 1 }));
+  OUTS.forEach(([name, role], i) => Object.assign(c.outs[i], { name, role, lq: i < 6 ? i ^ 1 : -1, lx: i < 8 ? i ^ 1 : -1 }));
+  if (of) setMeta(c, metaOf(of));
+  c.mt = of?.mt || 0;
+  return c;
+}
+const blind = () => BR && !live() && !S.own.some(Boolean); // nothing here came from a DSP
 const fresh = () => ({
   v: 2,
-  cfg: [oldTune(), newBase(), empt('Empty 3'), empt('Empty 4')],
+  cfg: [0, 1, 2, 3].map(p => unread(p)),
   p: 0,
   vol: -24,
   sub: 0,
@@ -30,7 +45,6 @@ const fresh = () => ({
   nd: ['d', 0],
   unu: false,
   more: false,
-  lg: false,
   sum: false,
   ph: false,
   mko: false,
@@ -57,7 +71,6 @@ let S,
   dev = null,
   ws = null,
   q = [],
-  log = [],
   lvl = {},
   ask2 = null,
   dl = null;
@@ -143,13 +156,7 @@ const live = () => up && ws?.readyState === 1;
 // Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
 const has = f => fly.some(x => x.b.some(f)) || q.some(f);
 const isW = u => !u.raw && ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
-function tx(u, quiet) {
-  if (!quiet) {
-    log.unshift((live() ? '→ ' : '· ') + bytes(u));
-    log.length = Math.min(log.length, 80);
-    const l = $('#log');
-    if (l) l.textContent = log.join('\n');
-  }
+function tx(u) {
   if (!live()) return void u.cb?.(null);
   if (bound(u)) {
     const cb = u.cb;
@@ -726,7 +733,9 @@ function sync0() {
     w = 0;
   for (const [k, u] of n) if (!sameF(dev.get(k), u)) big++;
   const now = !(S.hold > 0) || big > 40;
-  for (const [k, u] of n) {
+  // An output that starts to play goes last: by then it has its filters. In order of address it would play for a moment without them
+  const opens = ([k, u]) => k >= 712 && k < 1960 && (k - 712) % 104 === 0 && u[8] === 0 && u[5] === 2 && !sameF(dev.get(k), u);
+  for (const [k, u] of [...[...n].filter(x => !opens(x)), ...[...n].filter(opens)]) {
     const r = !sameF(dev.get(k), u),
       p = m.get(k);
     if (isB(k)) {
@@ -908,13 +917,13 @@ function got(w, by, qt, bg) {
       mine = true;
     } else diff = sig(c) !== sig(old);
   }
-  // Undo can bring back the copy of this browser, if it ever had one: a new browser starts with example tunings
+  // Undo can bring back the copy of this browser, if it ever had one
   const keepOld = diff && !qt && S.own[S.p];
   if (keepOld) {
     undoable(S.p, JSON.stringify(old), JSON.stringify(c));
     last = {};
   }
-  // A new browser has example tunings: the name of the example is not the name of what the DSP has
+  // The DSP keeps no names
   if (diff && !S.own[S.p] && !c.mt) c.name = 'Preset ' + (S.p + 1);
   S.own[S.p] = 1;
   // Speakers do not move when the preset changes: one where nobody said what is on each output takes the types and names of another
@@ -947,7 +956,8 @@ function got(w, by, qt, bg) {
     said();
     if (!setR && S.setT) pubS();
     for (let p = 0; p < 4; p++) {
-      if (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p]) pub(p);
+      // The names of a preset that nobody has read or named are not worth keeping
+      if ((S.own[p] || S.cfg[p].mt) && (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p])) pub(p);
       if (S.mea[p] && !meaR[p]) note('d' + p, S.mea[p]);
     }
     askS();
@@ -1058,6 +1068,7 @@ function noted(u) {
     mR[p] = v.t || 0;
     if ((v.t || 0) >= (c.mt || 0)) {
       setMeta(c, v);
+      if (BR && !v.t && !S.own[p]) c.name = 'Preset ' + (p + 1); // the name of an example, kept by an older version of this app
       c.mt = v.t || 0;
       mS[p] = JSON.stringify(metaOf(c));
       save();
@@ -1377,7 +1388,6 @@ function sendAll() {
         tx(fr(0x17, 0));
       }
       total = q.length;
-      log.unshift(n.size + ' frames sent');
       keep();
       render();
     },
@@ -1417,9 +1427,9 @@ const sv = () => tx(fr(0x42, live() ? 255 : half(cur), subByte(S.sub)));
 // Simulation: the same slow way up
 setInterval(() => {
   if (!S || live() || cur === S.vol) return;
-  cur = cur < S.vol ? Math.min(S.vol, cur + 1.5) : S.vol;
+  cur = cur < S.vol ? Math.min(S.vol, cur + (cur < -40 ? 6 : cur < -25 ? 3 : 1.5)) : S.vol;
   head();
-}, 90);
+}, 50);
 // Editing
 const get = (o, p) => p.split('.').reduce((a, k) => a[k], o),
   put = (o, p, v) => {

@@ -1,4 +1,4 @@
-# Builds ../index.html (the app, one file) and ../tests/test.html (same, with a hook for the tests). Run it from this folder: python3 make.py
+# Builds ../index.html (the app, one file) and ../tests/test.html (same, with a hook and the tunings of tests/examples.js for the tests). Run it from this folder: python3 make.py
 #   core.js     sound: filters, curves, the frames for the DSP, .xml files, Dirac projects
 #   link.js     state of the app, the link to the bridge, reading the preset back, saving, what the pages tell each other
 #   views.js    the screens
@@ -33,4 +33,6 @@ out = read('head.html') + '<style>\n' + css + '</style></head><body>\n' + read('
 open('../index.html', 'w').write(out)
 last = 'let drt = 0;'
 assert out.count(last) == 1
-open('../tests/test.html', 'w').write(out.replace(last, 'window.__t=x=>(used_=Date.now(),eval(x));' + last))
+core = '</script>\n<script>{\n'
+assert out.count(core) == 1
+open('../tests/test.html', 'w').write(out.replace(core, read('../tests/examples.js') + core).replace(last, 'window.__t=x=>(used_=Date.now(),eval(x));' + last))

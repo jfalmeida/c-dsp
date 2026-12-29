@@ -14,6 +14,8 @@ python3 tests/t_hold.py                # always from the repository root
 - Some start by deleting `logs/`, and most put the fake DSP back to the factory state (`fake_state.json`). Pictures and logs go to `tests/out/`.
 - There is no total at the end. A fault is a line with `DIFF`, a traceback, or a list of page errors that is not empty (`errors [...]`). The ones marked "read" below have no `DIFF`: they print what happened, to be read.
 
+`examples.js` has the tunings the tests start from. They are put in `test.html` only; the app has none.
+
 ## Files that are not in the repository
 
 | What | Who needs it |

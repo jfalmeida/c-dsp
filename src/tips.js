@@ -132,7 +132,6 @@ const TF = {
   unu: 'Also shows inputs, Dirac channels and outputs with nothing connected.',
   more: 'Copying to other speakers, links, REW import and raw coefficients.',
   dist: 'Type the distance from each speaker to your head and let the app work out the delays.',
-  lg: 'Shows each USB message sent to the DSP, for finding problems.',
 };
 function tipFor(e) {
   const d = e.dataset;
@@ -150,9 +149,9 @@ function tipFor(e) {
   if (d.add) return 'Adds a connection.';
   if (a === 'conn')
     return live()
-      ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
-      : lost
-        ? 'Stops waiting for the DSP. You can try everything, and nothing is sent.'
+      ? 'Lets go of the DSP, which keeps playing with its current tuning.'
+      : asleep
+        ? 'Takes the DSP again.'
         : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';
@@ -225,13 +224,7 @@ function tipFor(e) {
       : `${PT[y.t]} at ${hz(y.f)}${y.t === 'APF' ? '' : `, ${y.g > 0 ? '+' : ''}${nf(y.g)} dB`}, Q ${nf(y.q, 2)}${y.by ? ', turned off' : ''}. Tap to change it.`;
   }
   if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
-  if (a === 'rst')
-    return {
-      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters from 5 kHz.',
-      a: 'The tune you used with the ODR speakers.',
-      v: 'Every output muted and no filters. The safe way to start from nothing.',
-      f: 'How the DSP ships: every output open with the full range. Dangerous for tweeters with the amplifiers on.',
-    }[d.w];
+  if (a === 'rst') return 'How the DSP ships, but with every output muted: each input to the output with its number, no filters and no delays.';
   if (a === 'subch') return `${C().outs[d.i].name}: ${(S.hw.sub >> d.i) & 1 ? 'moves' : 'does not move'} with the subwoofer level. Tap to change.`;
   if (a === 'knob')
     return d.v ? 'The knob of the wired remote changes only the subwoofer level.' : 'The knob of the wired remote changes the master volume.';

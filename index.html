@@ -1133,19 +1133,6 @@ svg.ch text {
   background: var(--ink);
   color: var(--bg);
 }
-#log {
-  width: 100%;
-  font:
-    14px/1.5 ui-monospace,
-    monospace;
-  max-height: 220px;
-  overflow: auto;
-  background: var(--field);
-  padding: 12px;
-  border-radius: 8px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 #toast {
   position: fixed;
   left: 50%;
@@ -2241,116 +2228,6 @@ function cplx(c, n, both) {
     return [R, I];
   };
 }
-// Same as the file saved by the plugin on a DSP with nothing changed: outputs open, 1:1 routing, no filters
-function factory() {
-  const c = blank();
-  c.name = 'Factory default';
-  c.outs.forEach(o => (o.on = true));
-  c.rt[6][0].on = c.rt[7][1].on = true;
-  return c;
-}
-function oldTune() {
-  const c = blank(),
-    O = c.outs;
-  c.name = 'ODR (old tune)';
-  ['Front L', 'Front R', 'Rear L', 'Rear R'].forEach((n, i) => (c.ins[i].dn = n));
-  ['in F L', 'In F R', 'In R L', 'In R R'].forEach((n, i) => (c.ins[i].name = n));
-  c.ins.forEach((s, i) => {
-    s.on = i < 2;
-    s.lp.by = i < 4;
-    s.hp = fx(i < 2 ? 80 : i < 4 ? 200 : 100, 'LR_4', i > 3);
-    if (i < 4) s.lh = s.ll = i ^ 1;
-  });
-  c.rt.flat().forEach(x => (x.on = false));
-  [
-    [0, 0],
-    [0, 2],
-    [0, 4],
-    [1, 1],
-    [1, 3],
-    [1, 5],
-    [8, 6],
-  ].forEach(([i, o]) => (c.rt[i][o].on = true));
-  c.rt[2][7] = cell(true, -6);
-  c.rt[3][7] = cell(true, -6, true);
-  c.rt[2][3].gain = c.rt[3][2].gain = -3;
-  c.mx.flat().forEach(x => (x.on = false));
-  [
-    [0, 0],
-    [1, 1],
-    [2, 2],
-    [3, 3],
-    [4, 4],
-    [5, 5],
-    [6, 9],
-    [7, 6],
-    [7, 7],
-  ].forEach(([i, o]) => (c.mx[i][o].on = true));
-  [
-    ['Tw L', 'tw', -5, 267],
-    ['Tw R', 'tw', -5, 198],
-    ['Mid L', 'mid', 0, 256],
-    ['Mid R', 'mid', 0, 190],
-    ['Wf L', 'wf', -7, 225, 1],
-    ['Wf R', 'wf', -7, 169],
-    ['RF L', 'rear', -14, 576],
-    ['RF R', 'rear', -9, 576, 1],
-    ['Front S', 'sub', 0, 0],
-    ['Back S', 'sub', -13.4, 0, 1],
-  ].forEach(([n, r, g, d, v], i) =>
-    Object.assign(O[i], { name: n, role: r, gain: g, delay: d, inv: !!v, on: i !== 8, lq: i < 6 ? i ^ 1 : -1, lx: i < 8 ? i ^ 1 : -1 }),
-  );
-  for (const i of [0, 1]) {
-    O[i].hp = fx(2000, 'LR_2', false);
-    O[i].lp = fx(20000, 'BS');
-    O[i].peq[8] = pk(8000, 2, 4.3);
-    O[i].peq[9] = pk(6300, 3, 0.7, 'SH');
-  }
-  for (const i of [2, 3]) {
-    O[i].hp = fx(315, 'LR_4', false);
-    O[i].lp = fx(2000, 'LR_2', false);
-    O[i].peq.splice(
-      5,
-      5,
-      pk(1000, 0, 0.707, 'PK', true),
-      pk(1400, -4, 4.3, 'PK', true),
-      pk(1250, 3, 4.3, 'PK', true),
-      pk(5500, 5, 0.7, 'SH', true),
-      pk(315, 3, 4, 'PK', true),
-    );
-  }
-  for (const i of [4, 5]) {
-    O[i].hp = fx(315, 'LR_2');
-    O[i].lp = fx(315, 'LR_4', false);
-    O[i].peq.splice(8, 2, pk(152, 8, 3.9991712750351422, 'PK', true), pk(90, 13, 0.7, 'SL', true));
-  }
-  for (const i of [6, 7]) {
-    O[i].hp = fx(200, 'LR_4');
-    O[i].lp = fx(5000, 'LR_8', false);
-  }
-  O[6].peq[9] = pk(6000, 6, 0.7, 'SH', true);
-  O[8].hp = fx(40, 'LR_4');
-  O[8].lp = fx(80, 'LR_4');
-  O[8].peq.splice(8, 2, pk(72, -7, 4, 'PK', true), pk(80, 12, 0.7, 'SL', true));
-  O[9].lp = fx(80, 'LR_4', false);
-  O[9].peq.splice(7, 3, pk(80, -2, 3.9991712750351422, 'PK', true), pk(25, 5, 4, 'PK', true), pk(40, 5, 4));
-  O.forEach(o => o.peq.reverse());
-  return c;
-}
-function newBase() {
-  const c = oldTune();
-  c.name = 'New base';
-  c.outs.forEach((o, i) => {
-    o.peq = o.peq.map(() => pk());
-    o.delay = 0;
-    o.inv = i === 7;
-    if (o.on) o.gain = o.role === 'tw' ? -15 : -10;
-    if (o.role === 'rear') o.on = false;
-  });
-  for (const i of [0, 1]) c.outs[i].hp = fx(5000, 'LR_4', false);
-  for (const i of [2, 3]) c.outs[i].lp = fx(5000, 'LR_4', false);
-  return c;
-}
 // Paste or show biquads the way miniDSP and REW write them
 function parseBq(t) {
   const r = [],
@@ -2767,11 +2644,26 @@ const $ = s => document.querySelector(s),
   nf = (v, d = 1) => (+(+v).toFixed(d)).toString().replace('-', '−'),
   hz = f => (f >= 1000 ? nf(f / 1000, 2) + ' kHz' : nf(f, 0) + ' Hz'),
   hs = f => (f >= 1000 ? nf(f / 1000, 2) + 'k' : nf(f, 0));
-const empt = n => Object.assign(blank(), { name: n }),
-  HW = { sub: 0x300, knob: false, rem: 4, off: 3, fw: '', dg: [], dd: [] };
+const HW = { sub: 0x300, knob: false, rem: 4, off: 3, fw: '', dg: [], dd: [] };
+// BR: this page came from a bridge, here or on the internet, so there is a DSP to wait for. Without one the app is a simulation
+const BR = document.documentElement.dataset.online !== undefined || location.protocol === 'http:';
+// What is on each input and output until somebody says otherwise in Setup. The warning about a tweeter needs to know which they are
+const INS = [['in F L', 'Front L'], ['In F R', 'Front R'], ['In R L', 'Rear L'], ['In R R', 'Rear R']],
+  OUTS = [['Tw L', 'tw'], ['Tw R', 'tw'], ['Mid L', 'mid'], ['Mid R', 'mid'], ['Wf L', 'wf'], ['Wf R', 'wf'], ['RF L', 'rear'], ['RF R', 'rear'], ['Front S', 'sub'], ['Back S', 'sub']];
+// A preset nobody has read yet: no tuning, everything muted. of: the names somebody already gave it
+function unread(p, of) {
+  const c = blank();
+  c.name = 'Preset ' + (p + 1);
+  INS.forEach(([name, dn], i) => Object.assign(c.ins[i], { name, dn, lh: i ^ 1, ll: i ^ 1 }));
+  OUTS.forEach(([name, role], i) => Object.assign(c.outs[i], { name, role, lq: i < 6 ? i ^ 1 : -1, lx: i < 8 ? i ^ 1 : -1 }));
+  if (of) setMeta(c, metaOf(of));
+  c.mt = of?.mt || 0;
+  return c;
+}
+const blind = () => BR && !live() && !S.own.some(Boolean); // nothing here came from a DSP
 const fresh = () => ({
   v: 2,
-  cfg: [oldTune(), newBase(), empt('Empty 3'), empt('Empty 4')],
+  cfg: [0, 1, 2, 3].map(p => unread(p)),
   p: 0,
   vol: -24,
   sub: 0,
@@ -2792,7 +2684,6 @@ const fresh = () => ({
   nd: ['d', 0],
   unu: false,
   more: false,
-  lg: false,
   sum: false,
   ph: false,
   mko: false,
@@ -2819,7 +2710,6 @@ let S,
   dev = null,
   ws = null,
   q = [],
-  log = [],
   lvl = {},
   ask2 = null,
   dl = null;
@@ -2905,13 +2795,7 @@ const live = () => up && ws?.readyState === 1;
 // Frames on the way or waiting that match: what the DSP says about something is old if this page has just changed it
 const has = f => fly.some(x => x.b.some(f)) || q.some(f);
 const isW = u => !u.raw && ![5, 8, 0x14, 0x31, 0x38, 0x39, 0x3d].includes(u[1]);
-function tx(u, quiet) {
-  if (!quiet) {
-    log.unshift((live() ? '→ ' : '· ') + bytes(u));
-    log.length = Math.min(log.length, 80);
-    const l = $('#log');
-    if (l) l.textContent = log.join('\n');
-  }
+function tx(u) {
   if (!live()) return void u.cb?.(null);
   if (bound(u)) {
     const cb = u.cb;
@@ -3488,7 +3372,9 @@ function sync0() {
     w = 0;
   for (const [k, u] of n) if (!sameF(dev.get(k), u)) big++;
   const now = !(S.hold > 0) || big > 40;
-  for (const [k, u] of n) {
+  // An output that starts to play goes last: by then it has its filters. In order of address it would play for a moment without them
+  const opens = ([k, u]) => k >= 712 && k < 1960 && (k - 712) % 104 === 0 && u[8] === 0 && u[5] === 2 && !sameF(dev.get(k), u);
+  for (const [k, u] of [...[...n].filter(x => !opens(x)), ...[...n].filter(opens)]) {
     const r = !sameF(dev.get(k), u),
       p = m.get(k);
     if (isB(k)) {
@@ -3670,13 +3556,13 @@ function got(w, by, qt, bg) {
       mine = true;
     } else diff = sig(c) !== sig(old);
   }
-  // Undo can bring back the copy of this browser, if it ever had one: a new browser starts with example tunings
+  // Undo can bring back the copy of this browser, if it ever had one
   const keepOld = diff && !qt && S.own[S.p];
   if (keepOld) {
     undoable(S.p, JSON.stringify(old), JSON.stringify(c));
     last = {};
   }
-  // A new browser has example tunings: the name of the example is not the name of what the DSP has
+  // The DSP keeps no names
   if (diff && !S.own[S.p] && !c.mt) c.name = 'Preset ' + (S.p + 1);
   S.own[S.p] = 1;
   // Speakers do not move when the preset changes: one where nobody said what is on each output takes the types and names of another
@@ -3709,7 +3595,8 @@ function got(w, by, qt, bg) {
     said();
     if (!setR && S.setT) pubS();
     for (let p = 0; p < 4; p++) {
-      if (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p]) pub(p);
+      // The names of a preset that nobody has read or named are not worth keeping
+      if ((S.own[p] || S.cfg[p].mt) && (mR[p] === undefined || (S.cfg[p].mt || 0) > mR[p])) pub(p);
       if (S.mea[p] && !meaR[p]) note('d' + p, S.mea[p]);
     }
     askS();
@@ -3820,6 +3707,7 @@ function noted(u) {
     mR[p] = v.t || 0;
     if ((v.t || 0) >= (c.mt || 0)) {
       setMeta(c, v);
+      if (BR && !v.t && !S.own[p]) c.name = 'Preset ' + (p + 1); // the name of an example, kept by an older version of this app
       c.mt = v.t || 0;
       mS[p] = JSON.stringify(metaOf(c));
       save();
@@ -4139,7 +4027,6 @@ function sendAll() {
         tx(fr(0x17, 0));
       }
       total = q.length;
-      log.unshift(n.size + ' frames sent');
       keep();
       render();
     },
@@ -4179,9 +4066,9 @@ const sv = () => tx(fr(0x42, live() ? 255 : half(cur), subByte(S.sub)));
 // Simulation: the same slow way up
 setInterval(() => {
   if (!S || live() || cur === S.vol) return;
-  cur = cur < S.vol ? Math.min(S.vol, cur + 1.5) : S.vol;
+  cur = cur < S.vol ? Math.min(S.vol, cur + (cur < -40 ? 6 : cur < -25 ? 3 : 1.5)) : S.vol;
   head();
-}, 90);
+}, 50);
 // Editing
 const get = (o, p) => p.split('.').reduce((a, k) => a[k], o),
   put = (o, p, v) => {
@@ -4485,7 +4372,7 @@ ${KIND.flatMap(([r, , s]) =>
 }
 // What plays in the DSP now, whoever put it there
 const warn = () => {
-  const o = risky(C());
+  const o = BR && !live() && !S.own[S.p] ? null : risky(C());
   return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
 };
 const V = {
@@ -4735,7 +4622,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${BR ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}${BR && !live() && !asleep ? '' : `<button class="b pri" data-a="conn">${live() ? (BR ? 'Pause' : 'Disconnect') : asleep ? 'Reconnect' : lost ? 'Stop trying' : 'Connect'}</button>`}${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}`)}
 ${tunV(sec)}
 ${fwV(sec)}
 ${sec(
@@ -4748,7 +4635,7 @@ ${sec(
     .map(i => `<button class="b" data-a="cp" data-i="${i}">${i + 1}, ${esc(S.cfg[i].name)}</button>`)
     .join(
       '',
-    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 5 kHz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
+    )}</div></div><div class="row"><button class="b" data-a="rst">Factory default, muted</button></div>`,
 )}
 ${sec(
   'Speakers',
@@ -4840,7 +4727,7 @@ function head() {
   if (sv) sv.hidden = !uns;
   const v = cur;
   $('#app').dataset.tab = S.tab;
-  $('#hv').textContent = S.mute ? 'Muted' : nf(v) + ' dB';
+  $('#hv').textContent = blind() ? '–' : S.mute ? 'Muted' : nf(v) + ' dB';
   $('#hm').setAttribute('aria-pressed', S.mute);
   $('#hm').textContent = S.mute ? 'Muted' : 'Mute';
   const st = $('#st');
@@ -4872,11 +4759,13 @@ function head() {
         ? { start: fw ? `Waiting for the computer. In the dirac folder, run: ./dirac.sh ${fw.ip} open` : 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
         : asleep
           ? 'Paused, to leave the DSP free. What you see is from before.'
-          : waking && lost && !away
-            ? 'Connecting again.'
-            : live() && !dev && !gl
-              ? `Reading preset ${S.p + 1} from the DSP.`
-              : '';
+          : lost && BR && !S.own[S.p]
+            ? 'Waiting for the DSP. Its presets show here when it answers.'
+            : waking && lost && !away
+              ? 'Connecting again.'
+              : live() && !dev && !gl
+                ? `Reading preset ${S.p + 1} from the DSP.`
+                : '';
     e.hidden = !w;
     if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
     e.lastChild.hidden = dm ? dm === 'end' : !asleep;
@@ -4897,12 +4786,12 @@ function head() {
   $('#br').disabled = !R.length;
   const b = $('#bv');
   if (b) {
-    b.innerHTML = S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
+    b.innerHTML = blind() ? '–' : S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
     const r = $('#vol');
     if (bar?.id !== 'vol') r.value = S.vol;
     r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
-    $('#sv').textContent = (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
+    $('#sv').textContent = blind() ? '–' : (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
     const s = $('#sub');
     if (bar?.id !== 'sub') s.value = S.sub;
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
@@ -5799,12 +5688,12 @@ const A = {
     hist(R, U);
   },
   conn() {
+    if (BR) return live() ? sleep() : wake();
     if (live()) {
       bye = true;
       return closed(ws);
     }
     if (lost) {
-      // stop waiting for the DSP and use the app as a simulation
       lost = false;
       clearTimeout(rt);
       rt = 0;
@@ -5894,13 +5783,16 @@ const A = {
       },
     );
   },
-  rst(d) {
-    const c = { a: oldTune, n: newBase, v: blank, f: () => carry(factory()) }[d.w]();
+  rst() {
+    const c = blank();
+    setMeta(c, metaOf(C())); // the speakers are still the same
+    c.name = 'Factory default';
+    c.rt[6][0].on = c.rt[7][1].on = true; // the digital input too, as the plugin saves it on a DSP with nothing changed. There the outputs are open; here they are muted
     ask(
-      'Reset this preset?',
-      `"${C().name}" becomes "${c.name}". You can undo it.${d.w === 'f' ? ' Outputs 1 and 2 (your tweeters) get the full range with no high-pass. Do not use it with the amplifiers on.' : ''}`,
-      'Reset',
-      () => change('rst', () => (S.cfg[S.p] = d.w === 'v' ? carry(c) : c)),
+      'Go back to the factory default?',
+      `"${C().name}" loses its filters, delays, levels and routing, and every output is muted. The filter of Dirac Live stays. You can undo it.`,
+      'Factory default',
+      () => change('rst', () => (S.cfg[S.p] = c)),
     );
   },
   rew() {
@@ -6230,36 +6122,13 @@ document.addEventListener('keydown', e => {
     if (!stop()) e.shiftKey ? A.redo() : A.undo();
   }
 });
-// State saved by the first version: bands were in reverse order and links covered EQ and crossover together
-function migrate(s) {
-  if (s?.v !== 1) return s;
-  const n = { 'ODR (antiga)': 'ODR (old tune)', 'Base nova': 'New base', 'Vazio 3': 'Empty 3', 'Vazio 4': 'Empty 4', Vazio: 'Empty' };
-  s.cfg.forEach(c => {
-    c.name = n[c.name] || c.name;
-    c.ins.forEach((x, i) => {
-      x.dn = c.dn?.[i] || `Input${i + 1}d`;
-      x.lh = x.ll = -1;
-    });
-    c.outs.forEach(o => {
-      o.peq.reverse();
-      o.lq = o.lx = o.link ?? -1;
-      delete o.link;
-    });
-    delete c.dn;
-  });
-  return { ...fresh(), cfg: s.cfg, p: s.p, vol: s.vol, cap: s.cap, guard: s.guard, host: s.host };
-}
 function boot(h) {
   let s = null;
   try {
     s = h?.v ? h : JSON.parse(localStorage.getItem(KEY));
   } catch {}
-  try {
-    s = migrate(s);
-  } catch {
-    s = null;
-  }
-  S = { ...fresh(), ...(s?.cfg ? s : {}) };
+  S = { ...fresh(), ...(s?.v === 2 && s.cfg ? s : {}) };
+  delete S.lg;
   S.hw = { ...HW, ...S.hw };
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
@@ -6290,12 +6159,14 @@ function boot(h) {
       if (c.mt === undefined) c.mt = JSON.stringify(metaOf(c)) === JSON.stringify(metaOf(F[i])) ? 0 : 1;
     });
   }
+  // Examples that an older version of this app left in this browser
+  if (BR) S.cfg = S.cfg.map((c, p) => (S.own[p] ? c : unread(p, c.mt ? c : null)));
   mS = S.cfg.map(c => JSON.stringify(metaOf(c)));
   dev = frames(C());
   base();
+  if (BR) lost = true; // until the DSP is there
   render();
-  if (location.protocol === 'http:') lost = true; // until the DSP is there
-  if (ON || location.protocol === 'http:') connect();
+  if (BR) connect();
 }
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
@@ -6437,7 +6308,6 @@ const TF = {
   unu: 'Also shows inputs, Dirac channels and outputs with nothing connected.',
   more: 'Copying to other speakers, links, REW import and raw coefficients.',
   dist: 'Type the distance from each speaker to your head and let the app work out the delays.',
-  lg: 'Shows each USB message sent to the DSP, for finding problems.',
 };
 function tipFor(e) {
   const d = e.dataset;
@@ -6455,9 +6325,9 @@ function tipFor(e) {
   if (d.add) return 'Adds a connection.';
   if (a === 'conn')
     return live()
-      ? 'Closes the link to the ESP32. The DSP keeps playing with its current tuning.'
-      : lost
-        ? 'Stops waiting for the DSP. You can try everything, and nothing is sent.'
+      ? 'Lets go of the DSP, which keeps playing with its current tuning.'
+      : asleep
+        ? 'Takes the DSP again.'
         : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';
@@ -6530,13 +6400,7 @@ function tipFor(e) {
       : `${PT[y.t]} at ${hz(y.f)}${y.t === 'APF' ? '' : `, ${y.g > 0 ? '+' : ''}${nf(y.g)} dB`}, Q ${nf(y.q, 2)}${y.by ? ', turned off' : ''}. Tap to change it.`;
   }
   if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
-  if (a === 'rst')
-    return {
-      n: 'An unmeasured starting point for your speakers: flat EQ, no delay, tweeters from 5 kHz.',
-      a: 'The tune you used with the ODR speakers.',
-      v: 'Every output muted and no filters. The safe way to start from nothing.',
-      f: 'How the DSP ships: every output open with the full range. Dangerous for tweeters with the amplifiers on.',
-    }[d.w];
+  if (a === 'rst') return 'How the DSP ships, but with every output muted: each input to the output with its number, no filters and no delays.';
   if (a === 'subch') return `${C().outs[d.i].name}: ${(S.hw.sub >> d.i) & 1 ? 'moves' : 'does not move'} with the subwoofer level. Tap to change.`;
   if (a === 'knob')
     return d.v ? 'The knob of the wired remote changes only the subwoofer level.' : 'The knob of the wired remote changes the master volume.';

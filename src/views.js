@@ -123,7 +123,7 @@ ${KIND.flatMap(([r, , s]) =>
 }
 // What plays in the DSP now, whoever put it there
 const warn = () => {
-  const o = risky(C());
+  const o = BR && !live() && !S.own[S.p] ? null : risky(C());
   return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
 };
 const V = {
@@ -373,7 +373,7 @@ ${M ? `<p class="note">${oldM() ? '<strong>The filter in the DSP is newer than t
       nf2 = (id, l, v, u, a = '') =>
         `<div class="f"><label for="${id}">${l}</label><div class="num one"><span><input id="${id}" type="number" inputmode="decimal" value="${v}" ${a}><small>${u}</small></span></div></div>`;
     return `<h1>Setup</h1>
-${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${ON || location.protocol === 'http:' ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}<button class="b pri" data-a="conn">${live() ? 'Disconnect' : lost ? 'Use as a simulation' : 'Connect'}</button>${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}${flag('lg', 'Show USB traffic')}${S.lg ? `<div id="log">${esc(log.join('\n') || 'Move a control to see what is sent.')}</div>` : ''}`)}
+${sec('Connection', live() ? (dev ? 'Connected. This preset was read from the DSP, and changes reach it as you make them.' : gl ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. To replace what the DSP has, send this preset.' : 'Reading the preset from the DSP.') : asleep ? 'Paused, to leave the DSP free. Press Reconnect to change anything.' : lost ? 'The DSP is not there. Nothing can be changed until it is back, and the app keeps trying.' : 'Not connected. Everything works as a simulation.', `<div class="row">${BR ? '' : `<input id="host" value="${esc(S.host)}" placeholder="minidsp.local" autocapitalize="off" spellcheck="false" aria-label="ESP32 address">`}${BR && !live() && !asleep ? '' : `<button class="b pri" data-a="conn">${live() ? (BR ? 'Pause' : 'Disconnect') : asleep ? 'Reconnect' : lost ? 'Stop trying' : 'Connect'}</button>`}${live() && gl && !dev ? `<button class="b" data-a="all">Send preset ${S.p + 1} to the DSP</button>` : ''}</div>${h.fw ? `<p class="note">Firmware ${h.fw}, DSP version ${h.dsp}</p>` : ''}`)}
 ${tunV(sec)}
 ${fwV(sec)}
 ${sec(
@@ -386,7 +386,7 @@ ${sec(
     .map(i => `<button class="b" data-a="cp" data-i="${i}">${i + 1}, ${esc(S.cfg[i].name)}</button>`)
     .join(
       '',
-    )}</div></div><div class="f"><span class="lb">Start again from</span><div class="row"><button class="b" data-a="rst" data-w="n">New base</button><button class="b" data-a="rst" data-w="a">ODR tune</button><button class="b" data-a="rst" data-w="v">Empty, all muted</button><button class="b" data-a="rst" data-w="f">Factory default</button></div><p class="note">New base is not measured: flat EQ, no delay, tweeters from 5 kHz at 24 dB per octave. Factory default sends the full range to every output.</p></div>`,
+    )}</div></div><div class="row"><button class="b" data-a="rst">Factory default, muted</button></div>`,
 )}
 ${sec(
   'Speakers',
@@ -478,7 +478,7 @@ function head() {
   if (sv) sv.hidden = !uns;
   const v = cur;
   $('#app').dataset.tab = S.tab;
-  $('#hv').textContent = S.mute ? 'Muted' : nf(v) + ' dB';
+  $('#hv').textContent = blind() ? '–' : S.mute ? 'Muted' : nf(v) + ' dB';
   $('#hm').setAttribute('aria-pressed', S.mute);
   $('#hm').textContent = S.mute ? 'Muted' : 'Mute';
   const st = $('#st');
@@ -510,11 +510,13 @@ function head() {
         ? { start: fw ? `Waiting for the computer. In the dirac folder, run: ./dirac.sh ${fw.ip} open` : 'Starting Dirac Live on the computer.', on: 'Dirac Live is using the DSP. This page only shows.' }[dm] || 'Stopping, as soon as Dirac Live is not writing.'
         : asleep
           ? 'Paused, to leave the DSP free. What you see is from before.'
-          : waking && lost && !away
-            ? 'Connecting again.'
-            : live() && !dev && !gl
-              ? `Reading preset ${S.p + 1} from the DSP.`
-              : '';
+          : lost && BR && !S.own[S.p]
+            ? 'Waiting for the DSP. Its presets show here when it answers.'
+            : waking && lost && !away
+              ? 'Connecting again.'
+              : live() && !dev && !gl
+                ? `Reading preset ${S.p + 1} from the DSP.`
+                : '';
     e.hidden = !w;
     if (e.firstChild.textContent !== w) e.firstChild.textContent = w;
     e.lastChild.hidden = dm ? dm === 'end' : !asleep;
@@ -535,12 +537,12 @@ function head() {
   $('#br').disabled = !R.length;
   const b = $('#bv');
   if (b) {
-    b.innerHTML = S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
+    b.innerHTML = blind() ? '–' : S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
     const r = $('#vol');
     if (bar?.id !== 'vol') r.value = S.vol;
     r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
-    $('#sv').textContent = (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
+    $('#sv').textContent = blind() ? '–' : (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
     const s = $('#sub');
     if (bar?.id !== 'sub') s.value = S.sub;
     s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');

@@ -531,7 +531,7 @@ static void parcel(Page *p, const u8 *d, int n) {
     copy_to(p, &done);
     free(out.b), free(done.b), free(list.b);
 }
-/* F8, from, to. Down goes at once; up goes in steps of 1.5 dB, here and not in the page, so that a slow or lost link cannot make a jump */
+/* F8, from, to. Down goes at once; up goes in steps, here and not in the page, so that a slow or lost link cannot make a jump */
 static void set_volume(Page *p, int a, int b) {
     u8 rep[64], w[64];
     int v = volume(), t = target < 0 ? v : target;
@@ -543,6 +543,8 @@ static void set_volume(Page *p, int a, int b) {
     else target = b, step = p_ms();
     say(p, (u8[]){0xF8, 1, b}, 3);
 }
+/* The next step up, in half dB: 6 dB below -40 dB, 3 dB below -25 dB, 1.5 dB where it is loud. From -60 to -10 dB in about a second. The same in dsp_lab.py and link.js */
+static int up_by(int v) { return v > 80 ? 12 : v > 50 ? 6 : 3; }
 static void ramp(void) {
     u8 rep[64], w[64];
     int v = volume();
@@ -552,10 +554,10 @@ static void ramp(void) {
         return;
     }
     if (target < cap_v()) target = cap_v();
-    last_v = v - 3 > target ? v - 3 : target;
+    last_v = v - up_by(v) > target ? v - up_by(v) : target;
     if (last_v < v) one(F(3, 0x42, last_v), NULL, rep, w);
     if (last_v == target || last_v >= v) target = -1;
-    step = p_ms() + 90;
+    step = p_ms() + 50;
 }
 
 /* ---- notes from one page to the others: the last of each kind is kept. "lis" (who is on solo) is only true while the DSP is there */

@@ -1378,7 +1378,7 @@ class Hub:
         return f[1] in (0x13, 0x30, 0x19) or f[1] == 4 and 0xC8 <= f[3] <= 0xD7
 
     # Volume: a page says from where to where (F8, from, to). If the volume is not where the page thinks, the knob has moved it meanwhile and the
-    # page is told instead (F8, 0, volume). Down goes at once; up goes in steps of 1.5 dB, here and not in the page, so that a slow or lost link
+    # page is told instead (F8, 0, volume). Down goes at once; up goes in steps, here and not in the page, so that a slow or lost link
     # cannot make a jump. Touching the knob on the way stops it.
     async def volume(self):
         v = await self.dsp.request(seal([5, 5, 0xFF, 0xDA, 1]))
@@ -1424,12 +1424,13 @@ class Hub:
                     for send in list(self.apps) if v is not None else []:
                         send(bytes([0xF8, 0, v]))
                     return
-                self.last = max(v - 3, self.target)
+                # 6 dB below -40 dB, 3 dB below -25 dB, 1.5 dB where it is loud. The same in esp32/main/hub.c and src/link.js
+                self.last = max(v - (12 if v > 80 else 6 if v > 50 else 3), self.target)
                 await self.one("app", seal([3, 0x42, self.last]))
                 if self.last == self.target:
                     self.target = None
                     return
-            await asyncio.sleep(0.09)
+            await asyncio.sleep(0.05)
 
     def settings(self, who, d, send):
         """FB. Works with the DSP away too."""

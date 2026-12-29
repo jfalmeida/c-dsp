@@ -426,12 +426,12 @@ const A = {
     hist(R, U);
   },
   conn() {
+    if (BR) return live() ? sleep() : wake();
     if (live()) {
       bye = true;
       return closed(ws);
     }
     if (lost) {
-      // stop waiting for the DSP and use the app as a simulation
       lost = false;
       clearTimeout(rt);
       rt = 0;
@@ -521,13 +521,16 @@ const A = {
       },
     );
   },
-  rst(d) {
-    const c = { a: oldTune, n: newBase, v: blank, f: () => carry(factory()) }[d.w]();
+  rst() {
+    const c = blank();
+    setMeta(c, metaOf(C())); // the speakers are still the same
+    c.name = 'Factory default';
+    c.rt[6][0].on = c.rt[7][1].on = true; // the digital input too, as the plugin saves it on a DSP with nothing changed. There the outputs are open; here they are muted
     ask(
-      'Reset this preset?',
-      `"${C().name}" becomes "${c.name}". You can undo it.${d.w === 'f' ? ' Outputs 1 and 2 (your tweeters) get the full range with no high-pass. Do not use it with the amplifiers on.' : ''}`,
-      'Reset',
-      () => change('rst', () => (S.cfg[S.p] = d.w === 'v' ? carry(c) : c)),
+      'Go back to the factory default?',
+      `"${C().name}" loses its filters, delays, levels and routing, and every output is muted. The filter of Dirac Live stays. You can undo it.`,
+      'Factory default',
+      () => change('rst', () => (S.cfg[S.p] = c)),
     );
   },
   rew() {
@@ -857,36 +860,13 @@ document.addEventListener('keydown', e => {
     if (!stop()) e.shiftKey ? A.redo() : A.undo();
   }
 });
-// State saved by the first version: bands were in reverse order and links covered EQ and crossover together
-function migrate(s) {
-  if (s?.v !== 1) return s;
-  const n = { 'ODR (antiga)': 'ODR (old tune)', 'Base nova': 'New base', 'Vazio 3': 'Empty 3', 'Vazio 4': 'Empty 4', Vazio: 'Empty' };
-  s.cfg.forEach(c => {
-    c.name = n[c.name] || c.name;
-    c.ins.forEach((x, i) => {
-      x.dn = c.dn?.[i] || `Input${i + 1}d`;
-      x.lh = x.ll = -1;
-    });
-    c.outs.forEach(o => {
-      o.peq.reverse();
-      o.lq = o.lx = o.link ?? -1;
-      delete o.link;
-    });
-    delete c.dn;
-  });
-  return { ...fresh(), cfg: s.cfg, p: s.p, vol: s.vol, cap: s.cap, guard: s.guard, host: s.host };
-}
 function boot(h) {
   let s = null;
   try {
     s = h?.v ? h : JSON.parse(localStorage.getItem(KEY));
   } catch {}
-  try {
-    s = migrate(s);
-  } catch {
-    s = null;
-  }
-  S = { ...fresh(), ...(s?.cfg ? s : {}) };
+  S = { ...fresh(), ...(s?.v === 2 && s.cfg ? s : {}) };
+  delete S.lg;
   S.hw = { ...HW, ...S.hw };
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
@@ -917,12 +897,14 @@ function boot(h) {
       if (c.mt === undefined) c.mt = JSON.stringify(metaOf(c)) === JSON.stringify(metaOf(F[i])) ? 0 : 1;
     });
   }
+  // Examples that an older version of this app left in this browser
+  if (BR) S.cfg = S.cfg.map((c, p) => (S.own[p] ? c : unread(p, c.mt ? c : null)));
   mS = S.cfg.map(c => JSON.stringify(metaOf(c)));
   dev = frames(C());
   base();
+  if (BR) lost = true; // until the DSP is there
   render();
-  if (location.protocol === 'http:') lost = true; // until the DSP is there
-  if (ON || location.protocol === 'http:') connect();
+  if (BR) connect();
 }
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);

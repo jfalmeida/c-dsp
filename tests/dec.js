@@ -1,6 +1,6 @@
 // Decoder check: node tests/dec.js. About 30 s. It also reads two files saved by the official plugin, if they are beside dsp_lab.py: factory.xml (untouched configuration) and tune.xml (any tuning)
 const fs=require('fs');
-const K=new Function(fs.readFileSync(__dirname+'/../src/core.js','utf8')+';return{oldTune,newBase,factory,blank,fromXML,image,decode,matches,frames,params,peq,xo,pk,fx,XT,PT,F3,unpeq,unxo,off}')();
+const K=new Function(fs.readFileSync(__dirname+'/../src/core.js','utf8')+fs.readFileSync(__dirname+'/examples.js','utf8')+';return{oldTune,newBase,factory,blank,fromXML,image,decode,matches,frames,params,peq,xo,pk,fx,XT,PT,F3,unpeq,unxo,off}')();
 const hexf=c=>[...K.frames(c)].map(([k,u])=>k+':'+Buffer.from(u).toString('hex')).join('|');
 function score(c,d){let raw=0,par=0,tot=0;const F=(p,q,pe)=>{tot++;if(p.raw&&!q.raw)raw++;if(p.t===q.t&&p.f===q.f&&(!pe||p.g===q.g&&(p.q===q.q||!q.g&&q.t!=='APF')))par++};
  d.outs.forEach((o,i)=>{o.peq.forEach((p,j)=>F(p,c.outs[i].peq[j],1));F(o.hp,c.outs[i].hp);F(o.lp,c.outs[i].lp)});d.ins.forEach((o,i)=>{F(o.hp,c.ins[i].hp);F(o.lp,c.ins[i].lp)});return{tot,par,raw}}

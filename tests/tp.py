@@ -17,7 +17,7 @@ async def main():
     await chk('listen');await nav('tune');await chk('all');await g.click('[data-k=mko]');await g.click('[data-k=sum]');await g.click('[data-k=ph]');await chk('all opts')
     await g.click('.tabs [data-v=tim]');await chk('tim');await g.click('[data-k=dist]');await chk('dist');await g.click('.t[data-k=dist]')
     await g.click('.spk[data-i="2"]');await chk('xo');await g.click('.more');await chk('xo more');await g.click('.tabs [data-v=eq]');await chk('eq more');await g.click('[data-a=addb]');await chk('eq band');await g.click('.tabs [data-v=lev]');await chk('lev')
-    await nav('setup');await g.click('[data-a=comp]');await g.click('[data-k=lg]');await chk('setup');await nav('tune');await g.click('.spk[data-i="9"]');await g.click('.tabs [data-v=comp]');await chk('comp')
+    await nav('setup');await g.click('[data-a=comp]');await chk('setup');await nav('tune');await g.click('.spk[data-i="9"]');await g.click('.tabs [data-v=comp]');await chk('comp')
     await nav('signal');await g.click('[data-k=unu]');
     for q in('i0','i6','i8','d0','o0'):await g.click('#w-'+q);await chk('sig '+q)
     print('screens',n,'different descriptions',len(seen),er)

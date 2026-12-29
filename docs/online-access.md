@@ -45,7 +45,7 @@ The same on the local network and through the server. The first byte says what i
   - With a delay of 160 ms, reading a preset takes 0.2 s and opening the app 1.3 s.
   - A write without an answer: nobody knows what the DSP has. The bridge sends `07 02` in the copies and the pages read again. A parcel without an answer for 8 s: the app takes the link as lost.
   - A newer value takes the place of an older one of the same thing that has not left yet.
-- `F8 from to` (half dB down from the maximum, as in command `42`): **volume**. The bridge goes down at once and up by 1.5 dB every 90 ms. The bridge does the ramp, not the page, so a slow or broken link cannot make a jump. If the volume is not where the page thinks, nothing is done and the answer is `F8 0 volume`. Turning the knob on the way up stops it. Normal answer: `F8 1 to`.
+- `F8 from to` (half dB down from the maximum, as in command `42`): **volume**. The bridge goes down at once and up in steps every 50 ms: 6 dB below -40 dB, 3 dB below -25 dB, 1.5 dB from there. The bridge does the ramp, not the page, so a slow or broken link cannot make a jump. If the volume is not where the page thinks, nothing is done and the answer is `F8 0 volume`. Turning the knob on the way up stops it. Normal answer: `F8 1 to`.
 - `04 42 FF ss`: subwoofer only. The bridge puts the volume the DSP has at that moment in place of `FF`.
 - `FE` + one or more frames: a copy of what another page, or the bridge, wrote.
 - `FD` + JSON: notes between pages (see `usb-protocol.md`).
