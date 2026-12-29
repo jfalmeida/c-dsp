@@ -150,6 +150,12 @@ READS = (0x05, 0x14, 0x31, 0x37, 0x08, 0x38, 0x39, 0x3D, 0x40, 0x46)
 
 APP = (0x05, 0x08, 0x14, 0x31, 0x38, 0x39, 0x3D, 0x04, 0x13, 0x17, 0x19, 0x25, 0x30, 0x34, 0x35, 0x3F, 0x42)  # all that the app uses. Nothing else gets to the DSP
 
+# Last byte of command 25, read in the firmware (0x9D020BC4) and checked on the real DSP. All end in the same function (0x9D01C43C):
+#   0  only writes the number of the preset: the DSP goes on playing the old one. Dirac Live sends it for each channel that it stores
+#   1  answers at once, and the main loop loads the preset half a second after the last one asked for. It cannot say if that failed
+#   2  loads the preset and answers when it is done, after about 2.4 s: 02 AB, or FF if it failed. Dirac Live sends it once, at the end
+LOAD = 2
+
 SHORT = {0x05: 5, 0x08: 4, 0x14: 5, 0x38: 4, 0x3D: 6, 0x04: 5, 0x13: 9, 0x19: 5, 0x30: 27}  # sizes without which a frame makes no sense
 
 
@@ -243,7 +249,7 @@ def gain_db(q, f):
 
 
 def parallel(Q):
-    """Peaking filters one after the other, as a constant and one biquad each whose outputs are added: how Dirac keeps its filters."""
+    """Peaking filters one after the other, as a constant and one biquad each whose outputs are added."""
     P = [complex(q[3] / 2, math.sqrt(-q[4] - q[3] ** 2 / 4)) for q in Q]
     out = []
     for i, p in enumerate(P):
@@ -254,6 +260,18 @@ def parallel(Q):
                 r /= 1 - q[3] * z - q[4] * z * z
         out.append([2 * r.real, -2 * (r * p.conjugate()).real, 0.0, Q[i][3], Q[i][4]])
     return math.prod(q[2] / -q[4] for q in Q), out
+
+
+def carry_on(one, Q, n=640):
+    """The same sound as Dirac keeps it: a FIR with the first n samples of the response, and biquads that carry on from there."""
+    fir, out = [one] + [0.0] * (n - 1), []
+    for b0, b1, b2, a1, a2 in Q:
+        y = []
+        for k in range(n + 2):
+            y.append((b0 if k == 0 else b1 if k == 1 else b2 if k == 2 else 0.0) + (a1 * y[k - 1] if k else 0.0) + (a2 * y[k - 2] if k > 1 else 0.0))
+        fir = [x + v for x, v in zip(fir, y)]
+        out.append([y[n], y[n + 1] - a1 * y[n], 0.0, a1, a2])
+    return fir, out
 
 
 def flatten(V):
@@ -284,6 +302,7 @@ class Fake:
         self.byp = [{a: v[1] for a, v in FILTERS.items()} for _ in range(4)]
         self.rsec, self.rpos, self.no08 = -1, 0, False
         self.dcache, self.attached = {}, False
+        self.play = 0  # the preset that was loaded. Command 25 with 0 at the end does not load, so it can be another than the one in FFD8
         self.ram = {}  # working memory: what plays. Gone on a preset change or a restart, when the flash is loaded again
         self.bulk = []
         m = self.mem
@@ -335,9 +354,9 @@ class Fake:
                 if c < len(A):  # one that suits the measurement of the project
                     iir = flatten(A[c])
                 one, iir = parallel(iir)
-                fir = [one] + [0.0] * 639
-                fir[24] = 0.0 if c < len(A) else 0.1 * (slot + 1)
-                w.update({b + 193 + k: fl(x) for k, x in enumerate(reversed(fir))})
+                fir, iir = carry_on(one, iir)
+                fir[24] += 0.0 if c < len(A) else 0.1 * (slot + 1)
+                w.update({b + 193 + k: fl(x) for k, x in enumerate(fir)})
                 iir += [[0.0] * 5] * (30 - len(iir))
                 w.update({b + 12 + 5 * i + k: fl(x) for i, q in enumerate(iir) for k, x in enumerate(q)})
             self.dcache[slot] = w
@@ -375,7 +394,7 @@ class Fake:
         return b""
 
     def word(self, a):
-        return self.ram.get(a) or self.sets[self.mem[0xFFD8] & 3].get(a, b"\0\0\0\0")
+        return self.ram.get(a) or self.sets[self.play].get(a, b"\0\0\0\0")
 
     def put(self, flag, a, v):
         """Bit 40 of the first address byte: flash only. Bit 20: working memory only. Read in the firmware, not yet seen on a real DSP."""
@@ -459,13 +478,13 @@ class Fake:
             self.seq = getattr(self, "seq", 0) + 1 & 255  # the real one counts its reports in the 64th byte: with 59 bytes asked, the last one is lost
             return (bytes([n + 5, 8, at >> 16 & 255, at >> 8 & 255, at & 255]) + out)[:63] + (bytes([self.seq]) if n > 58 else b"")
         elif c == 0x03:  # restart the DSP
-            self.ram = {}
+            self.ram, self.play = {}, m[0xFFD8] & 3
             return b"\x02\xaa"
         elif c == 0x25:
             self.bulk = []
-            self.ram = {}
             m[0xFFD8] = f[2] & 3
             if f[3]:
+                self.ram, self.play = {}, f[2] & 3
                 return b"\x02\xab"
         elif c == 0x31:
             return bytes([5, 0x31, 2, 11, 11])
@@ -610,7 +629,7 @@ class Real:
                 if await self.send(seal([5, 5, 0xFF, 0xA1, 1]), 0.5) is None:
                     return None
                 self.late = False
-            x = await self.send(f, {0x25: 2.5, 0x3F: 1.5}.get(f[1], 0.5 if f[1] in READS else 1))
+            x = await self.send(f, {0x25: 5, 0x3F: 1.5}.get(f[1], 0.5 if f[1] in READS else 1))
             self.late = x is None
             if x is not None and f[1] in READS and f[1] not in (0x08, 0x14, 0x38, 0x39, 0x3D) and self.learned.get(f.hex()) != x.hex():
                 self.learned[f.hex()] = x.hex()
@@ -940,8 +959,26 @@ class Hub:
                     self.is_open = True
                     print("usb     on")
                     await self.dirac.hush()
+                    await self.true_preset()
         finally:
             self.coming -= 1
+
+    async def true_preset(self):
+        """Is what plays the preset the DSP says it is on? Another program may have changed only the number. The delays and polarities of the outputs
+        tell, because nothing here changes them without a name for it. If it is not, load the preset."""
+        try:
+            x = await self.dsp.request(seal([5, 5, 0xFF, 0xD8, 1]))
+            p, at = x[4] & 3, await self.dsp.request(seal([4, 0x38, 0, 0]))
+            at = int.from_bytes(at[4:7], "big")
+            for o in range(12):
+                a = 712 + 104 * o + 9
+                live, kept = await self.dsp.request(seal([5, 0x14, a >> 8, a & 255, 5])), await self.dsp.request(seal([6, 0x3D, *(at + 4 * a).to_bytes(3, "big"), 20]))
+                if live[4:8] + live[20:24] != kept[5:9] + kept[21:25]:
+                    f = seal([4, 0x25, p, LOAD])
+                    self.note("lab", f, await self.dsp.request(f), "it was playing another preset than %d" % (p + 1))
+                    return
+        except (TypeError, IndexError):  # no answer, or not what was expected: nothing to go by
+            print("usb     could not check which preset plays")
 
     def left(self):
         if not self.pages and not self.clients and self.is_open:
@@ -1257,6 +1294,8 @@ class Hub:
                 f = seal([*f[:2], v, *f[3:-1]])
             if f[1] == 0x08 and f[2] == 1:  # someone is about to read the preset from the flash: let it hold what plays
                 await self.save_pending(False)
+        if f[1] == 0x25 and who != "plugin" and f[3] == 0:  # a page from before 29 December 2026: it changed the number and not the sound
+            f = seal([4, 0x25, f[2], LOAD])
         if f[1] == 0x25 and (self.unsaved or self.undo):  # the DSP is about to load another preset: save what any page changed in this one
             await self.save_pending(False)
         rep = await self.reading(f, page) if f[1] == 0x08 and who != "plugin" else None
@@ -1268,6 +1307,10 @@ class Hub:
             self.copies, self.fill = {}, None
         self.soil(f)
         rep = await self.dsp.request(f)
+        if f[1] == 0x25 and f[3] == LOAD and rep == b"\xff":  # it could not load it. Once more, and if not, nobody knows what plays
+            self.note(who, f, rep, "it did not load, trying again")
+            rep = await self.dsp.request(f)
+            rep = None if rep == b"\xff" else rep
         if f[1] == 0x08:
             self.learn(f, rep, page)
         if rep is None:
@@ -1862,7 +1905,7 @@ async def backup(o):
         return b
 
     async def go(p):
-        x = await dsp.request(seal([4, 0x25, p, 1]))
+        x = await dsp.request(seal([4, 0x25, p, LOAD]))
         for _ in range(20):
             await asyncio.sleep(0.5)
             try:

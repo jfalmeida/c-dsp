@@ -17,7 +17,7 @@ async def main():
       while time.time()-t<8 and not await T(cond):await g.wait_for_timeout(50)
       print(f'{n:28} answer {r:8} page follows in {time.time()-t:.1f} s',await T(st))
     print('start',await T(st))
-    await see('preset 2 on the knob',"S.p===1&&!!dev",0x25,1,0);await see('preset 1 on the knob',"S.p===0&&!!dev",0x25,0,0)
+    await see('preset 2 on the knob',"S.p===1&&!!dev",0x25,1,1);await see('preset 1 on the knob',"S.p===0&&!!dev",0x25,0,1)
     await see('volume -30',"cur===-30",0x42,60);await see('mute',"S.mute===true",0x17,1);await see('Dirac switch',"S.dirac===!%s"%(await T('S.dirac') and 'true' or 'false'),0x3f,1)
     print('a command the firmware does not have:',knob(0xa1,255,0,0,8));print('errors',er);await b.close()
   finally:p.send_signal(2);p.wait()

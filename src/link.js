@@ -1228,10 +1228,10 @@ const meaP = () => (S.mea[S.p]?.c ? S.mea[S.p] : null),
       k = sKey(S.p);
     return !!(v && live() && k && v.k && v.k !== k);
   },
-  // par: worked out with the FIR and the biquads in parallel. The ones kept by older versions are wrong
+  // par 2: worked out with the biquads after the FIR. The ones kept by older versions are wrong
   dflP = () => {
     const F = S.dfl[S.p];
-    return F?.par && (!dsN[S.p] || !live() || F.k === sKey(S.p)) ? F : null;
+    return F?.par === 2 && (!dsN[S.p] || !live() || F.k === sKey(S.p)) ? F : null;
   };
 function setMeas(p, v) {
   S.mea[p] = { t: Date.now(), ...v };
@@ -1274,7 +1274,7 @@ async function dread() {
   const p = S.p,
     k = sKey(p),
     D = useD(),
-    R = { k, par: 1, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
+    R = { k, par: 2, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
   let n = 0,
     all = D.length * 62;
   dfP = 0;
