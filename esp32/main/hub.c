@@ -42,6 +42,7 @@ static Page *pages;          /* the list and the queues, under mu. All the rest 
 static bool open_, late, doubt; /* late: an answer may still come. doubt: a change may not be playing */
 static int preset = -1;
 static int64_t retry, bye;
+static bool looked;                        /* the log already says that the DSP is not there */
 static List unsaved, undo;
 static Copy *copies[4];
 static bool kept[4];         /* there is a good copy without power too */
@@ -829,7 +830,8 @@ static void *run(void *x) {
         else if (open_ && !bye) bye = now + IDLE;
         if (some && !open_ && !dm && now >= retry) {
             open_ = p_usb_open();
-            if (open_) p_log("the DSP is there");
+            if (open_) notice("the DSP is there"), looked = false;
+            else if (!looked) looked = true, notice("looking for the DSP: not on the USB port yet");
             if (open_ && noise) { u8 r[64]; if (sure(F(3, 0x45, 0x1C), r) >= 0) noise = false; }
             if (open_) true_preset();
             retry = p_ms() + 1000;
@@ -848,7 +850,7 @@ static void *run(void *x) {
         }
         if (open_ && bye && now >= bye) {
             save_pending(true);
-            p_log("no page open: the DSP is let go");
+            notice("no page open: the DSP is let go");
             if (open_) p_usb_close();
             ended();
             bye = 0;

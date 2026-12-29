@@ -63,6 +63,8 @@ If the hotspot does not let two devices see each other, this cannot work there. 
 
 `/log` on the local address: the last errors, which stay without power, and the last messages with the DSP since it started, which do not. The messages with the DSP are never written to the flash. No password or key goes there.
 
+Lines with `-` say what happened: on the network, the DSP is there. `/log?after=START.PLACE` gives only what is new, up to 12 kB. Its first line has the start number and the place to ask for next. `/log?after=0.0` begins.
+
 ## Files
 
 | File | What |

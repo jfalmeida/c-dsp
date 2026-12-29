@@ -211,6 +211,12 @@ static void request(Conn *c, char *h, int hn) { /* h ends in 0; what came after 
         if (!c->page) c->end = true;
         return;
     }
+    unsigned boot, after;
+    if (sscanf(path, "/log?after=%u.%u", &boot, &after) == 2 && !post && !net_setup) {
+        int k = 0;
+        c->mine = trace_new(boot, after, &k);
+        return answer(c, "200 OK", "text/plain; charset=utf-8", "", c->mine ? c->mine : "", k);
+    }
     if (!strcmp(path, "/log") && !post && !net_setup) {
         int k = 0;
         c->mine = trace_text(&k);

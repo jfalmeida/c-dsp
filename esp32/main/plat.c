@@ -154,7 +154,7 @@ static void care(void) { /* the button, the restart, a version that has to prove
         if (now >= second) second = now + 1000, wifi_watch();
         if (trial) {
             if (!wifi_linked() && !net_setup) good = 0; else if (!good) good = now;
-            if (good && now - good > PROVE) trial = false, esp_ota_mark_app_valid_cancel_rollback(), p_log("this version stays");
+            if (good && now - good > PROVE) trial = false, esp_ota_mark_app_valid_cancel_rollback(), notice("this version stays");
             else if (!good && now > GIVE_UP) { hub_stop(); esp_ota_mark_app_invalid_rollback_and_reboot(); }
         }
         if (restart && now >= restart) { hub_stop(); esp_restart(); }

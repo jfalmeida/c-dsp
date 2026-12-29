@@ -89,7 +89,13 @@ async def main():
             full = [U.flash(G(i + 6)) for i in range(6)]; ok('  with the power back, the rest is saved', full == [-10 - i for i in range(6)], full); ok('  it plays too, and the page shows it', U.plays(G(9)) == -13 and await T(A, 'C().outs[9].gain') == -13); ok('  the list is gone', not os.path.exists(os.path.join(K, 'j0')))
             ok('the notes were kept', await until(lambda: T(A, 'S.cap===-12'))); ok('the frames are not', not any('trace' in f or 'log' in f for f in os.listdir(K)), os.listdir(K))
             # ---- the log
-            c, x = get('/log'); ok('/log: errors and frames', c == 200 and b'a save cut by the power was finished' in x and b'0505ffc8' in x, x[:600]); ok('  no meters in it', b' 0514' not in x)
+            c, x = get('/log'); ok('/log: errors and frames', c == 200 and b'a save cut by the power was finished' in x and b'0505ffc8' in x, x[:600]); ok('  no meters in it', b' 0514' not in x); ok('  and what happened', b' - the DSP is there\n' in x, x[:900])
+            def new(at): c, x = get('/log?after=' + at); f, r = x.split(b'\n', 1); return '.'.join(f.decode().split()), r
+            at, r, more = '0.0', b'', True
+            while more: at, more = new(at); r += more; assert len(more) < 12000
+            ok('  in parts, it is the same', r == get('/log')[1].split(b'without power\n')[1], len(r)); w0 = at.split('.')
+            ok('  a wrong place, or one from another start, is not read as it is', all(new(w)[1][:40] == r[:40] for w in ('%s.4294967295' % w0[0], '%d.%s' % (int(w0[0]) + 1, w0[1]))) and new('%s.3' % w0[0])[1][:12] in r)
+            ok('  nothing new, nothing sent', len(new(new(at)[0])[1]) < 2000)
             # ---- update, with and without a password
             c, x = get('/update', b'\xe9' + bytes(50000), Origin='http://localhost:%d' % PORT); ok('a firmware goes in', (c, x) == (200, b'ok'), c, x); c, x = get('/update', bytes(5000), Origin='http://localhost:%d' % PORT); ok('  what is not one does not', c == 400, c, x)
             c, x = get('/update', b'\xe9' + bytes(5000), Origin='http://evil.example'); ok('  nor from another site', c == 403)

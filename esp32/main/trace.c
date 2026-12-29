@@ -41,6 +41,28 @@ void trace(char who, const u8 *f, const u8 *rep, int n) {
     if (n > 0) put(rep, n);
     pthread_mutex_unlock(&mu);
 }
+/* in the ring as a record with who = '-' and the words as the question */
+static void words(const char *s) {
+    uint32_t t = p_ms();
+    u8 a = strlen(s), b = 0, who = '-';
+    if (!ring) return;
+    while (head + 7 + a - tail > RING) {
+        u8 x = ring[(tail + 5) % RING], y = ring[(tail + 6) % RING];
+        tail += 7 + x + (y == 255 ? 0 : y);
+    }
+    put(&t, 4), put(&who, 1), put(&a, 1), put(&b, 1), put(s, a);
+}
+void notice(const char *f, ...) {
+    char s[120];
+    va_list v;
+    va_start(v, f);
+    vsnprintf(s, sizeof s, f, v);
+    va_end(v);
+    p_log("%s", s);
+    pthread_mutex_lock(&mu);
+    words(s);
+    pthread_mutex_unlock(&mu);
+}
 void bad(const char *f, ...) {
     char s[84];
     va_list v;
@@ -57,10 +79,48 @@ void bad(const char *f, ...) {
         memmove(keep.e + 1, keep.e, sizeof *keep.e * (ERRS - 1));
         keep.e[0] = (Err){keep.boots, now / 1000, 1, ""};
         strcpy(keep.e[0].s, s);
+        words(s);
         if (now - hour > 3600000) hour = now, written = 0;
         if (written++ < PER_HOUR) p_put("err", &keep, sizeof keep);
     }
     pthread_mutex_unlock(&mu);
+}
+/* One record as a line, and the place of the next one. 0: it does not fit */
+static int line(uint32_t *at, char *o, int room) {
+    uint32_t p = *at, t;
+    u8 h[7];
+    for (int i = 0; i < 7; i++) h[i] = ring[p++ % RING];
+    memcpy(&t, h, 4);
+    int a = h[5], b = h[6] == 255 ? 0 : h[6], k;
+    if (3 * (a + b) + 60 > room) return 0;
+    k = sprintf(o, "%9.3f %c ", t / 1000.0, h[4]);
+    if (h[4] == '-') while (a--) o[k++] = ring[p++ % RING];
+    else {
+        while (a--) k += sprintf(o + k, "%02x", ring[p++ % RING]);
+        k += sprintf(o + k, h[6] == 255 ? "  no answer" : "  ");
+        while (b--) k += sprintf(o + k, "%02x", ring[p++ % RING]);
+    }
+    o[k++] = '\n';
+    *at = p;
+    return k;
+}
+/* Only what came after a place, a little at a time: asked every second, it costs almost nothing. First line: start number, next place */
+char *trace_new(uint32_t boot, uint32_t after, int *n) {
+    int max = 12000, k = 32, w;
+    char *o = malloc(max), first[33];
+    if (!o) return NULL;
+    pthread_mutex_lock(&mu);
+    uint32_t p = tail;
+    if (boot == keep.boots && after <= head) while (ring && p != head && p < after) { /* record by record: a wrong place cannot be read */
+        u8 x = ring[(p + 5) % RING], y = ring[(p + 6) % RING];
+        p += 7 + x + (y == 255 ? 0 : y);
+    }
+    while (ring && p != head && (w = line(&p, o + k, max - k))) k += w;
+    snprintf(first, sizeof first, "%10u %20u\n", (unsigned)keep.boots, (unsigned)p);
+    pthread_mutex_unlock(&mu);
+    memcpy(o, first, 32);
+    *n = k;
+    return o;
 }
 char *trace_text(int *n) {
     int max = 4000 + RING * 4;
@@ -70,20 +130,9 @@ char *trace_text(int *n) {
     pthread_mutex_lock(&mu);
     for (int i = 0; i < ERRS && keep.e[i].times; i++)
         k += snprintf(o + k, max - k, "start %u, %6u s, %u x  %s\n", (unsigned)keep.e[i].boot, (unsigned)keep.e[i].at, (unsigned)keep.e[i].times, keep.e[i].s);
-    k += snprintf(o + k, max - k, "\nFrames since this start, the last ones. Not kept without power\n");
-    for (uint32_t p = tail; ring && p != head;) {
-        u8 h[7];
-        for (int i = 0; i < 7; i++) h[i] = ring[p++ % RING];
-        uint32_t t;
-        memcpy(&t, h, 4);
-        int a = h[5], b = h[6] == 255 ? 0 : h[6];
-        if (k + 3 * (a + b) + 60 > max) break;
-        k += sprintf(o + k, "%9.3f %c ", t / 1000.0, h[4]);
-        while (a--) k += sprintf(o + k, "%02x", ring[p++ % RING]);
-        k += sprintf(o + k, h[6] == 255 ? "  no answer" : "  ");
-        while (b--) k += sprintf(o + k, "%02x", ring[p++ % RING]);
-        o[k++] = '\n';
-    }
+    k += snprintf(o + k, max - k, "\nSince this start, the last ones. Not kept without power\n");
+    int w;
+    for (uint32_t p = tail; ring && p != head && (w = line(&p, o + k, max - k));) k += w;
     pthread_mutex_unlock(&mu);
     *n = k;
     return o;

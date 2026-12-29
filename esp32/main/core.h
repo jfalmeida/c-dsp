@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 #define WS_MAX 60000 /* the longest message of a page */
 
 typedef uint8_t u8;
@@ -31,6 +31,8 @@ const char *raw_said(const char **why);            /* how it ended: "" if well *
 void trace_start(void);
 void trace(char who, const u8 *f, const u8 *rep, int n); /* a question and its answer. n < 0: none */
 void bad(const char *f, ...) __attribute__((format(printf, 1, 2)));
+void notice(const char *f, ...) __attribute__((format(printf, 1, 2))); /* something to know that is not a fault: memory only */
+char *trace_new(uint32_t boot, uint32_t after, int *n); /* only what came after. Free it after */
 char *trace_text(int *n);                          /* all of it, to read. Free it after */
 
 /* ---- net.c: the local network */

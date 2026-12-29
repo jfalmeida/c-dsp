@@ -21,13 +21,14 @@ bool wifi_linked(void) { return linked; }
 static void event(void *x, esp_event_base_t b, int32_t id, void *d) {
     if (b == WIFI_EVENT && id == WIFI_EVENT_STA_START && !net_setup) esp_wifi_connect();
     if (b == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && !net_setup) {
+        if (linked) notice("the network is gone");
         linked = false, ip[0] = 0;
         vTaskDelay(pdMS_TO_TICKS(1000));
         esp_wifi_connect();
     }
     if (b == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         snprintf(ip, sizeof ip, IPSTR, IP2STR(&((ip_event_got_ip_t *)d)->ip_info.ip));
-        p_log("on the network, http://%s", ip);
+        notice("on the network, http://%s", ip);
         if (!known) known = p_put("wok", "1", 1);
         linked = true;
     }
