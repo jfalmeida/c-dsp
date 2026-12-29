@@ -854,6 +854,7 @@ function decode(w, by, hint) {
 function dsess(b) {
   const v = b[0];
   if (!v || v === 255) return null;
+  if (v === 16 && !b[1]) return null; // no zones: the session was deleted in Dirac Live. The name stays behind
   let i = v === 1 ? 1 : v === 16 ? 3 : 0;
   if (!i) return { n: '', d: '', t: 0, odd: true };
   const s = m => {

@@ -34,5 +34,5 @@ if F:
     j = json.load(open(F[0])); g = [struct.unpack_from('<f', bytes.fromhex(j['presets'][str(p + 1)]['values']), 7 + 360)[0] for p in range(4)]
     ok('each preset its own values', g == [-1.5, -2.5, -3.5, -4.5], g); ok('sizes', all(len(x['values']) == 2 * 7911 and len(x['dirac']) == 2 * 118 for x in j['presets'].values()), [len(x['values']) for x in j['presets'].values()]); ok('preset in use', j['in_use'] == 2)
 G = [x.strip() for x in open(LOG)]; W = [x for x in G if x[2:4] not in ('05', '08')]
-ok('only preset changes besides questions, and back to the first', [x[:8] for x in W] == ['04250001', '04250201', '04250301', '04250101'], W)
+ok('only preset changes besides questions, and back to the first', [x[:8] for x in W] == ['04250002', '04250202', '04250302', '04250102'], W)
 sys.exit(len(bad))

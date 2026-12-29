@@ -314,7 +314,7 @@ const A = {
           tx(fr(0x17, 1));
         }
         after = c ? { p: i, c } : null;
-        tx(fr(0x25, i, 0));
+        tx(fr(0x25, i, 2)); // 2: load it, and answer when it is done. With 0 the DSP only changes the number, and goes on playing the old one
         S.p = i;
         U = [];
         R = [];

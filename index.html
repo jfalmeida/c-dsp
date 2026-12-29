@@ -2572,6 +2572,7 @@ function decode(w, by, hint) {
 function dsess(b) {
   const v = b[0];
   if (!v || v === 255) return null;
+  if (v === 16 && !b[1]) return null; // no zones: the session was deleted in Dirac Live. The name stays behind
   let i = v === 1 ? 1 : v === 16 ? 3 : 0;
   if (!i) return { n: '', d: '', t: 0, odd: true };
   const s = m => {
@@ -5601,7 +5602,7 @@ const A = {
           tx(fr(0x17, 1));
         }
         after = c ? { p: i, c } : null;
-        tx(fr(0x25, i, 0));
+        tx(fr(0x25, i, 2)); // 2: load it, and answer when it is done. With 0 the DSP only changes the number, and goes on playing the old one
         S.p = i;
         U = [];
         R = [];
