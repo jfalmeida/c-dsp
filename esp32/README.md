@@ -2,12 +2,18 @@
 
 An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
-**State, December 2026: half tried on a real board.** It started, with the PSRAM, opened its own network, joined the hotspot of a phone in 5 to 13 seconds and served the app. With 5 V on the cable it saw the DSP. Reading and writing presets from the board is still to be tried: that board broke first. The rest was tested on a computer (the same app, the simulated DSP) and in the emulator of the ESP32-S3.
+**State, 29 December 2026, version 0.3.1: runs on a real board, not yet with the DSP.**
+
+- Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi.
+- An earlier board saw the DSP when the cable had 5 V. It broke before a preset could be read.
+- Still to be tried on a board: reading and writing the DSP, Dirac mode, updates over Wi-Fi, the reset with the button, the online access.
+- All of that was tested on a computer (the same app, the simulated DSP), and part of it in the emulator of the ESP32-S3.
 
 ## Cables
 
 - The port **COM** or **UART** goes to a computer for the first install.
 - The DSP does not go to the port marked **USB**: the DSP needs 5 V on the cable, and that port does not give them. It goes to a socket of its own, wired to GPIO19 (D-), GPIO20 (D+), 5 V and ground. Leave the port marked **USB** empty.
+- The 5 V have to come from outside, to the 5V pin and to that socket. On the board measured, the 5V pin gives 0.27 V with a computer on **COM**: it is only an input. Do not have a computer on **COM** and another 5 V supply at the same time, unless you have measured that neither feeds the other.
 - The whole board, with the power of the car: [docs/esp32-board.pdf](../docs/esp32-board.pdf). It is a plan, not built yet.
 
 ## Build
@@ -61,9 +67,9 @@ If the hotspot does not let two devices see each other, this cannot work there. 
 
 ## The log
 
-`/log` on the local address: the last errors, which stay without power, and the last messages with the DSP since it started, which do not. The messages with the DSP are never written to the flash. No password or key goes there.
+`/log` on the local address: the last errors, which stay without power, and what happened since it started, which does not: the last messages with the DSP and, in the lines with `-`, things like "on the network" or "the DSP is there". It is always on. All of it is in memory only, except new errors, at most 10 an hour. No password or key goes there.
 
-Lines with `-` say what happened: on the network, the DSP is there. `/log?after=START.PLACE` gives only what is new, up to 12 kB. Its first line has the start number and the place to ask for next. `/log?after=0.0` begins.
+To follow it live, without a cable: `/log?after=START.PLACE` gives only what is new, up to 12 kB. Its first line has the start number and the place to ask for next. `/log?after=0.0` begins.
 
 ## Files
 
