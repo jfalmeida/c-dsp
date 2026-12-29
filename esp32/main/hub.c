@@ -178,7 +178,7 @@ static int ask(const u8 *f, u8 *rep) {
         if (send_(F(5, 5, 0xFF, 0xA1, 1), rep, 500) < 0) return -1;
         late = false;
     }
-    int n = send_(f, rep, f[1] == 0x25 ? 2500 : f[1] == 0x3F ? 1500 : reads(f[1]) ? 500 : 1000);
+    int n = send_(f, rep, f[1] == 0x25 ? 3000 : f[1] == 0x3F ? 1500 : reads(f[1]) ? 500 : 1000);
     late = n < 0 && open_;
     trace('>', f, rep, n);
     return n;
