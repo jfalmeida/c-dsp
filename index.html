@@ -1892,6 +1892,9 @@ a.b {
   touch-action: none;
   cursor: grab;
 }
+.kn:active {
+  cursor: grabbing;
+}
 .ph:has(input:focus-visible) .kn {
   outline: 2px solid #6fa8ff;
 }
@@ -4737,7 +4740,7 @@ const V = {
   meters() {
     needles();
     const key = (x, a, on, t, l) => `<button class="key" style="${spot(x - 34, 530, 68, 106)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`;
-    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume.</p></div>`;
+    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume: it changes when you let go.</p></div>`;
   },
   listen() {
     const c = C();
@@ -5090,6 +5093,13 @@ const used = (o, j) => {
     return i < 0 ? 'var(--dim)' : col(C().outs[i].role);
   };
 // Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
+// The knob of Meters: where the finger has it or, let go, where the volume is going. The DSP takes a moment to get there
+function knob() {
+  if (!$('#vuk')) return;
+  const v = kn ? kn.v : S.vol;
+  $('#vuv').textContent = kn?.go ? nf(Math.round(v * 2) / 2) + ' dB' : blind() || S.mute ? $('#hv').textContent : nf(v) + ' dB';
+  $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
+}
 function head() {
   const sv = $('#svr');
   if (sv) sv.hidden = !uns;
@@ -5154,8 +5164,7 @@ function head() {
   $('#br').disabled = !R.length;
   $('#app').classList.toggle('full', vuf && S.tab === 'meters');
   if ($('#vuv')) {
-    $('#vuv').textContent = $('#hv').textContent;
-    $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
+    knob();
     $('#vol').value = S.vol;
     $('#vu').classList.toggle('dark', S.mute || (lost && !live()));
   }
@@ -6533,28 +6542,44 @@ for (const x of ['pointerup', 'pointercancel'])
 // The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
 // changes nothing, so the volume cannot go to the end of the bar by accident
 let bar = null;
-// The knob of Meters turns with the finger, from where it is: touching it moves nothing
+// The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
+// near: too close to the middle, where a small movement would be a big turn
 const kang = e => {
-  const b = $('#vuk').getBoundingClientRect();
-  return (Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180) / Math.PI;
+  const b = $('#vuk').getBoundingClientRect(),
+    x = e.clientX - b.left - b.width / 2,
+    y = e.clientY - b.top - b.height / 2;
+  return { a: (Math.atan2(y, x) * 180) / Math.PI, near: Math.hypot(x, y) < b.width * 0.12 };
 };
 document.addEventListener('pointerdown', e => {
-  if (!e.target.closest?.('#vuk') || e.button || stop()) return;
+  if (kn || !e.target.closest?.('#vuk') || e.button || stop()) return;
   e.preventDefault();
-  kn = { a: kang(e), v: S.vol, id: e.pointerId };
+  const k = kang(e);
+  kn = { a: k.near ? null : k.a, v: S.vol, id: e.pointerId, go: false };
 });
 document.addEventListener('pointermove', e => {
   if (!kn || e.pointerId !== kn.id || !$('#vuk')) return;
-  const a = kang(e),
-    r = $('#vol');
-  kn.v = clamp(kn.v + ((((a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
-  kn.a = a;
-  const x = Math.round(kn.v * 2) / 2;
-  if (x === S.vol) return;
-  r.value = x;
-  r.dispatchEvent(new Event('input', { bubbles: true }));
+  const k = kang(e);
+  if (k.near) return (kn.a = null);
+  if (kn.a !== null) {
+    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
+    kn.go = true;
+    knob();
+  }
+  kn.a = k.a;
 });
-for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (kn = null));
+for (const x of ['pointerup', 'pointercancel'])
+  document.addEventListener(x, e => {
+    if (!kn || e.pointerId !== kn.id) return;
+    const { v, go } = kn,
+      to = Math.round(v * 2) / 2,
+      r = $('#vol');
+    kn = null;
+    if (x === 'pointerup' && go && to !== S.vol && $('#vuk')) {
+      r.value = to;
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    knob();
+  });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
   if (!b || e.button) return;

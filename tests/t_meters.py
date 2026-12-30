@@ -1,6 +1,6 @@
 # Run from the repository root: python3 tests/t_meters.py  (needs Playwright)
 # The Meters page: the needles follow the inputs of the DSP, each dial its own, and the page fits. DIFF lines are faults
-import os,asyncio
+import os,math,asyncio
 from playwright.async_api import async_playwright
 H=os.path.dirname(os.path.abspath(__file__));os.makedirs(H+'/out',exist_ok=True)
 async def main():
@@ -21,7 +21,11 @@ async def main():
       ck('buttons inside',await g.evaluate("()=>{const c=document.querySelector('.amp').getBoundingClientRect();return[...document.querySelectorAll('.amp button')].every(e=>{const r=e.getBoundingClientRect();return r.left>=c.left&&r.right<=c.right&&r.bottom<=c.bottom})}"),'')
       q=await g.evaluate("()=>{const r=document.querySelector('#vuk').getBoundingClientRect();document.querySelector('#vuk').scrollIntoView();const q=document.querySelector('#vuk').getBoundingClientRect();return[q.left+q.width/2,q.top+q.height/2,q.width*.3]}");v0=await T('S.vol')
       await g.mouse.move(q[0],q[1]-q[2]);await g.mouse.down();ck('touching the knob changes nothing',await T('S.vol')==v0,'')
-      await g.mouse.move(q[0]-q[2],q[1],steps=8);await g.mouse.up();v1=await T('S.vol');ck('a quarter turn back is 20 dB',abs(v0-v1-20)<=1,[v0,v1])
+      K=lambda:g.evaluate("()=>parseFloat(document.querySelector('#vuk').style.getPropertyValue('--a'))");a=[await K()]
+      for i in range(1,9):
+        x=math.pi/2*i/8;await g.mouse.move(q[0]-q[2]*math.sin(x),q[1]-q[2]*math.cos(x));a.append(await K())
+      ck('the knob goes with the finger',all(abs(m-n-11.25)<1 for m,n in zip(a,a[1:])),a);ck('and the volume waits',await T('S.vol')==v0 and await T('cur')==v0,await T('S.vol'));ck('the number is where it will be',await g.inner_text('#vuv')=='\u221244 dB',await g.inner_text('#vuv')+'!')
+      await g.mouse.up();v1=await T('S.vol');ck('a quarter turn back is 20 dB',abs(v0-v1-20)<=1,[v0,v1])
       await g.click('[data-a=vufull]');await g.wait_for_timeout(200);await g.screenshot(path=f'{H}/out/meters_full_{w}x{h}.png');ck('full screen',not await g.is_visible('#nav'),'');await g.click('[data-a=vufull]');ck('and back',await g.is_visible('#nav'),'')
       await g.evaluate("()=>document.querySelector('[data-a=mute]').click()");await g.wait_for_timeout(1600);ck('mute puts the light out',await g.evaluate("()=>+getComputedStyle(document.querySelector('.dim')).opacity>.8"),'');await g.screenshot(path=f'{H}/out/meters_mute_{w}x{h}.png')
       ck('width',await g.evaluate('document.documentElement.scrollWidth<=innerWidth'),'')

@@ -186,7 +186,7 @@ const V = {
   meters() {
     needles();
     const key = (x, a, on, t, l) => `<button class="key" style="${spot(x - 34, 530, 68, 106)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`;
-    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume.</p></div>`;
+    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume: it changes when you let go.</p></div>`;
   },
   listen() {
     const c = C();
@@ -539,6 +539,13 @@ const used = (o, j) => {
     return i < 0 ? 'var(--dim)' : col(C().outs[i].role);
   };
 // Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
+// The knob of Meters: where the finger has it or, let go, where the volume is going. The DSP takes a moment to get there
+function knob() {
+  if (!$('#vuk')) return;
+  const v = kn ? kn.v : S.vol;
+  $('#vuv').textContent = kn?.go ? nf(Math.round(v * 2) / 2) + ' dB' : blind() || S.mute ? $('#hv').textContent : nf(v) + ' dB';
+  $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
+}
 function head() {
   const sv = $('#svr');
   if (sv) sv.hidden = !uns;
@@ -603,8 +610,7 @@ function head() {
   $('#br').disabled = !R.length;
   $('#app').classList.toggle('full', vuf && S.tab === 'meters');
   if ($('#vuv')) {
-    $('#vuv').textContent = $('#hv').textContent;
-    $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
+    knob();
     $('#vol').value = S.vol;
     $('#vu').classList.toggle('dark', S.mute || (lost && !live()));
   }

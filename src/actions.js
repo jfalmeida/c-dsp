@@ -854,28 +854,44 @@ for (const x of ['pointerup', 'pointercancel'])
 // The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
 // changes nothing, so the volume cannot go to the end of the bar by accident
 let bar = null;
-// The knob of Meters turns with the finger, from where it is: touching it moves nothing
+// The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
+// near: too close to the middle, where a small movement would be a big turn
 const kang = e => {
-  const b = $('#vuk').getBoundingClientRect();
-  return (Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180) / Math.PI;
+  const b = $('#vuk').getBoundingClientRect(),
+    x = e.clientX - b.left - b.width / 2,
+    y = e.clientY - b.top - b.height / 2;
+  return { a: (Math.atan2(y, x) * 180) / Math.PI, near: Math.hypot(x, y) < b.width * 0.12 };
 };
 document.addEventListener('pointerdown', e => {
-  if (!e.target.closest?.('#vuk') || e.button || stop()) return;
+  if (kn || !e.target.closest?.('#vuk') || e.button || stop()) return;
   e.preventDefault();
-  kn = { a: kang(e), v: S.vol, id: e.pointerId };
+  const k = kang(e);
+  kn = { a: k.near ? null : k.a, v: S.vol, id: e.pointerId, go: false };
 });
 document.addEventListener('pointermove', e => {
   if (!kn || e.pointerId !== kn.id || !$('#vuk')) return;
-  const a = kang(e),
-    r = $('#vol');
-  kn.v = clamp(kn.v + ((((a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
-  kn.a = a;
-  const x = Math.round(kn.v * 2) / 2;
-  if (x === S.vol) return;
-  r.value = x;
-  r.dispatchEvent(new Event('input', { bubbles: true }));
+  const k = kang(e);
+  if (k.near) return (kn.a = null);
+  if (kn.a !== null) {
+    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
+    kn.go = true;
+    knob();
+  }
+  kn.a = k.a;
 });
-for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (kn = null));
+for (const x of ['pointerup', 'pointercancel'])
+  document.addEventListener(x, e => {
+    if (!kn || e.pointerId !== kn.id) return;
+    const { v, go } = kn,
+      to = Math.round(v * 2) / 2,
+      r = $('#vol');
+    kn = null;
+    if (x === 'pointerup' && go && to !== S.vol && $('#vuk')) {
+      r.value = to;
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    knob();
+  });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
   if (!b || e.button) return;

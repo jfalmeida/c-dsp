@@ -1900,6 +1900,9 @@ a.b {
   touch-action: none;
   cursor: grab;
 }
+.kn:active {
+  cursor: grabbing;
+}
 .ph:has(input:focus-visible) .kn {
   outline: 2px solid #6fa8ff;
 }
