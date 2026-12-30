@@ -61,4 +61,5 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_slow.py` | Three pages on a DSP as slow as the real one |
 | `t_sub.py` | The subwoofers in the drawing of the car (read) |
 | `t_two.py` | Two pages changing things at the same time (`DIFFERENT` lines are faults) |
+| `t_update.py` | The update of the ESP32 from the page: the bar, the restart, a wrong password or file. With a stand-in for the device |
 | `t_usb.py` | The USB link follows the pages, and saves before it closes |

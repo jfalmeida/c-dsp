@@ -594,8 +594,8 @@ const A = {
     toast(`${r.used} of ${r.used + skip.length} filters applied to ${C().outs[i].name}.${skip.length ? ` Not imported: ${skip.join(', ')}.` : ''}`);
   },
 };
-// With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'vuin', 'vufull', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+// With the DSP away, or with a bench that only reads, looking around works and changing does not. The network and the firmware of the ESP32 do not need the DSP
+const LOOK = new Set(['go', 'vuin', 'vufull', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out', 'fwo']);
 const stop = any => {
   const w = locked();
   if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read
@@ -623,7 +623,7 @@ document.addEventListener('change', e => {
   const t = e.target,
     d = t.dataset;
   if (+$('#view').dataset.of !== S.p && $('#view').contains(t)) return; // typed for a preset that is not the one in use any more
-  if (!/^(host|tu|tp)$/.test(t.id) && stop()) {
+  if (t.id !== 'host' && !t.closest('#tf,#ff') && stop()) {
     t.blur();
     if (t.id === 'ps') t.value = S.p;
     return render();

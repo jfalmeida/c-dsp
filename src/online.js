@@ -4,7 +4,8 @@ let tn = null,
   tnO = false,
   fw = null, // the ESP32: version, network, local address. dsp_lab.py has none
   fwW = '', // the form that is open: wifi or file
-  fwM = '';
+  fwM = '',
+  fwP = null; // an update on its way: { p: 0 to 100, or null while it is not known, t: what is going on }
 function tunned(u) {
   let m;
   try {
@@ -81,6 +82,33 @@ function tunV(sec) {
     b,
   );
 }
+// How far the update is. Drawn alone, so the form with the file stays as it is
+function fwBar() {
+  for (const b of document.querySelectorAll('[data-a=fwo],#ff button')) b.disabled = !!fwP; // one at a time
+  const e = $('#fwp');
+  if (!e) return;
+  e.hidden = !fwP;
+  if (!fwP) return;
+  const b = e.querySelector('progress');
+  if (fwP.p === null) b.removeAttribute('value');
+  else b.value = fwP.p;
+  e.querySelector('span').textContent = fwP.t;
+}
+// fetch does not say how much was sent
+const fwUp = (file, pw) =>
+  new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', 'update');
+    x.setRequestHeader('X-Pass', encodeURIComponent(pw));
+    x.upload.onprogress = e => {
+      const p = e.total ? Math.floor((e.loaded / e.total) * 100) : 0;
+      fwP = p < 100 ? { p, t: `Sending ${p}%` } : { p, t: 'Sent 100%. Checking the file.' };
+      fwBar();
+    };
+    x.onload = () => ok(x.responseText);
+    x.onerror = x.onabort = no;
+    x.send(file);
+  });
 // Setup, This device. Only with the ESP32: its network, its firmware and what it remembers of its faults
 function fwV(sec) {
   if (!fw) return '';
@@ -90,12 +118,12 @@ function fwV(sec) {
       : '',
     forms = {
       wifi: `<form id="ff" data-v="wifi" class="tunf"><div class="f"><label for="fn">Network</label><input id="fn" maxlength="32" required value="${esc(fw.ssid)}" autocapitalize="off" autocomplete="off" spellcheck="false"></div><div class="f"><label for="fk">Password of the network</label><input id="fk" type="password" maxlength="63" autocapitalize="off" autocomplete="off"></div>${pw}<button class="b pri" type="submit">Change</button></form><p class="note">Only 2.4 GHz networks. If the device cannot join it in a minute, it opens its own network, "DSP control", to choose again.</p>`,
-      file: `<form id="ff" data-v="file" class="tunf"><div class="f"><label for="fu">File dsp-control.bin</label><input id="fu" type="file" accept=".bin" required></div>${pw}<button class="b pri" type="submit">Update</button></form><p class="note">Keep it on for two minutes after the update. If the new version does not get to the network, or the power goes before that, the one before comes back.</p>`,
+      file: `<form id="ff" data-v="file" class="tunf"><div class="f"><label for="fu">File dsp-control.bin</label><input id="fu" type="file" accept=".bin" required></div>${pw}<button class="b pri" type="submit"${fwP ? ' disabled' : ''}>Update</button></form><p class="note">Keep it on for two minutes after the update. If the new version does not get to the network, or the power goes before that, the one before comes back.</p>`,
     };
   return sec(
     'This device',
     'The box in the car that joins the app to the DSP.',
-    `<p class="note">Version ${esc(fw.fw)}. Network <strong>${esc(fw.ssid)}</strong>${sig}.${fw.ip ? ` On that network, the app is at <strong>http://${esc(fw.ip)}</strong>` : ''}</p>${ON ? '<p class="note">The network and the firmware are changed there.</p>' : `<div class="row"><button class="b" data-a="fwo" data-v="wifi" aria-expanded="${fwW === 'wifi'}">Change network</button><button class="b" data-a="fwo" data-v="file" aria-expanded="${fwW === 'file'}">Update</button><a class="b" href="log" target="_blank" data-tip="The last messages with the DSP and the last faults, to find out what went wrong.">Open the log</a></div>${forms[fwW] || ''}<p class="note" role="status" id="fm">${esc(fwM)}</p>`}`,
+    `<p class="note">Version ${esc(fw.fw)}. Network <strong>${esc(fw.ssid)}</strong>${sig}.${fw.ip ? ` On that network, the app is at <strong>http://${esc(fw.ip)}</strong>` : ''}</p>${ON ? '<p class="note">The network and the firmware are changed there.</p>' : `<div class="row"><button class="b" data-a="fwo" data-v="wifi" aria-expanded="${fwW === 'wifi'}"${fwP ? ' disabled' : ''}>Change network</button><button class="b" data-a="fwo" data-v="file" aria-expanded="${fwW === 'file'}"${fwP ? ' disabled' : ''}>Update</button><a class="b" href="log" target="_blank" data-tip="The last messages with the DSP and the last faults, to find out what went wrong.">Open the log</a></div>${forms[fwW] || ''}<div id="fwp"${fwP ? '' : ' hidden'}><progress max="100" aria-label="Update"${fwP && fwP.p !== null ? ` value="${fwP.p}"` : ''}></progress><span class="note">${fwP ? fwP.t : ''}</span></div><p class="note" role="status" id="fm">${esc(fwM)}</p>`}`,
   );
 }
 async function fwSend(f) {
@@ -109,21 +137,24 @@ async function fwSend(f) {
     };
   btn.disabled = true;
   btn.textContent = 'Sending';
+  if (file) {
+    fwM = $('#fm').textContent = '';
+    fwP = { p: 0, t: 'Sending 0%' };
+    fwBar();
+  }
   let t;
   try {
     const up = body => fetch('update', { method: 'POST', body, headers: { 'X-Pass': encodeURIComponent(pw) } }),
       no = file && (await up('?').catch(() => up('?'))); // the password first: a refusal in the middle of a file can get lost
-    const r = file
-      ? no.status === 403
-        ? no
-        : await up(file)
-      : await fetch('wifi', { method: 'POST', body: JSON.stringify({ ssid: $('#fn').value.trim(), pass: $('#fk').value, pw }) });
-    t = await r.text();
+    if (file) t = no.status === 403 ? await no.text() : await fwUp(file, pw);
+    else t = await (await fetch('wifi', { method: 'POST', body: JSON.stringify({ ssid: $('#fn').value.trim(), pass: $('#fk').value, pw }) })).text();
   } catch {
     t = 'It did not get there. Try again.';
   }
   if (t !== 'ok') {
     // What was typed stays
+    fwP = null;
+    fwBar();
     btn.disabled = false;
     btn.textContent = label;
     fwM = t;
@@ -132,12 +163,21 @@ async function fwSend(f) {
   }
   fwW = '';
   if (!file) return say('Saved. The device now changes network. Open the app there, with the same address or a new one.');
-  say('Updated. The device is starting again.');
+  const t0 = Date.now(),
+    tick = () => {
+      fwP = { p: null, t: `Restarting. ${Math.round((Date.now() - t0) / 1000)} s` };
+      fwBar();
+    },
+    iv = setInterval(tick, 1000);
+  tick();
+  say('Updated. The device is starting again, and this page opens again by itself. Keep the power on.');
   // The page comes from the firmware, so it is new too
   for (let i = 0; i < 40; i++) {
     await new Promise(r => setTimeout(r, i ? 3000 : 10000));
     if (await fetch('.', { cache: 'no-store', signal: AbortSignal.timeout(2500) }).then(r => r.ok, () => false)) return location.reload();
   }
+  clearInterval(iv);
+  fwP = null;
   say('The device did not come back yet. If it does not in five minutes, it returns to the version before.');
 }
 document.addEventListener('submit', e => {
