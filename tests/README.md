@@ -49,6 +49,7 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_lab.py` | The bench as the official plugin sees it, and `real` with a stand-in for the USB helper |
 | `t_lis.py` | Solo and "listen without EQ" (read) |
 | `t_meta.py` | Names, speaker types and pairings shared by the pages (read) |
+| `t_many.py` | Many outputs of one type: each one is in the car and in the table, none on top of another |
 | `t_mode.py` | Dirac mode, with a stand-in for the official program |
 | `t_online.py` | Online access, server included |
 | `t_pull.py` | Reading a preset another program changed. `ext.js` makes those changes |

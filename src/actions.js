@@ -700,7 +700,11 @@ document.addEventListener('change', e => {
       );
     }
   }
-  if (d.t === 'string' || (t.tagName === 'SELECT' && d.t !== 'number')) set(d.p, t.value.trim() || get(C(), d.p));
+  if (d.t === 'string' || (t.tagName === 'SELECT' && d.t !== 'number')) {
+    const m = /^outs\.(\d+)\.role$/.exec(d.p);
+    set(d.p, t.value.trim() || get(C(), d.p));
+    if (m && !fed(+m[1]) && t.value !== 'none' && C().outs[m[1]].role === t.value) toast(`${C().outs[m[1]].name} has no source yet, so it is not shown in the car. Connect it in Signal.`);
+  }
   else {
     let v = nv / (+d.c || 1);
     if (d.p.endsWith('.dist')) v = clamp(v, 0, 1000);

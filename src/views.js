@@ -85,37 +85,70 @@ const KIND = [
 const sd = (o, i) => (/(^|[^a-z])(r|right)$/i.test(o.name) ? 1 : /(^|[^a-z])(l|left)$/i.test(o.name) ? 0 : i % 2);
 // An output that no Dirac channel feeds plays nothing: it is left out of the car and of Tune, and Signal is where it gets connected
 const fed = i => C().mx.some(r => r[i].on);
+// P: the outputs of each type, two by two (left, right), as many pairs as it takes; -1 is an empty place. X: the ones with no type
 function lay() {
   const P = {},
     X = [];
   C().outs.forEach((o, i) => {
     if (!fed(i)) return;
     if (o.role === 'none') return X.push(i);
-    const a = (P[o.role] ??= [-1, -1]),
+    const a = (P[o.role] ??= []),
       k = o.role === 'sub' ? (/front/i.test(o.name) ? 0 : /back|rear|trunk/i.test(o.name) ? 1 : sd(o, i)) : sd(o, i);
-    a[k] < 0 ? (a[k] = i) : a[1 - k] < 0 ? (a[1 - k] = i) : X.push(i);
+    let j = a.findIndex((v, n) => v < 0 && n % 2 === k);
+    if (j < 0) j = a.indexOf(-1);
+    if (j < 0) j = a.push(-1, -1) - 2 + k;
+    a[j] = i;
   });
   return { P, X };
 }
 const other = i => {
   for (const a of Object.values(lay().P)) {
     const k = a.indexOf(i);
-    if (k >= 0) return a[1 - k];
+    if (k >= 0) return a[k ^ 1];
   }
   return -1;
 };
-// A subwoofer is in the boot unless its name says front. Two outputs into one boot subwoofer sit side by side there
-const subXY = (c, a, i, k) =>
-  /front/i.test(c.outs[i].name) ? POS.sub[0] : a.every(j => j >= 0 && !/front/i.test(c.outs[j].name)) ? [k ? 154 : 106, 456] : POS.sub[1];
+// Where each output is drawn. A subwoofer is in the boot unless its name says front; the boot takes four side by side. Who finds its place taken gets the nearest free one
+function spots(P) {
+  const at = {},
+    c = C(),
+    free = (x, y, d) => Object.values(at).every(([a, b]) => Math.hypot(a - x, b - y) >= d),
+    front = i => /front/i.test(c.outs[i].name),
+    boot = (P.sub || []).filter(i => i >= 0 && !front(i)),
+    n = Math.min(4, boot.length),
+    late = [];
+  for (const [r] of KIND)
+    (P[r] || []).forEach((i, k) => {
+      if (i < 0) return;
+      const b = r === 'sub' ? boot.indexOf(i) : -1,
+        p = b >= 0 ? [130 + 48 * ((b % 4) - (n - 1) / 2), 456] : r === 'sub' ? POS.sub[0] : POS[r][k % 2];
+      k > 1 && r !== 'sub' ? late.push([i, p]) : free(...p, 44) ? (at[i] = p) : late.push([i, p]);
+    });
+  for (const [i, [x, y]] of late) {
+    let best = [x, y],
+      m = Infinity;
+    for (const d of [46, 42, 0]) {
+      for (let v = 96; v <= 456; v += 4)
+        for (let u = 54; u <= 206; u += 4) {
+          const q = Math.hypot(u - x, v - y);
+          if (q < m && free(u, v, d)) [best, m] = [[u, v], q];
+        }
+      if (m < Infinity) break;
+    }
+    at[i] = best;
+  }
+  return at;
+}
 function car() {
   const { P } = lay(),
+    at = spots(P),
     c = C();
   return `<svg class="car" viewBox="0 0 260 520" role="group" aria-label="Speakers in the car"><path class="body" d="M130 12C84 12 54 22 44 52 36 78 34 112 33 152L31 384c0 50 5 86 21 104 20 18 48 22 78 22s58-4 78-22c16-18 21-54 21-104l-2-232c-1-40-3-74-11-100C206 22 176 12 130 12Z"/><path class="body" d="M34 170l-17 7c-3 2-3 12 0 13l16-3M226 170l17 7c3 2 3 12 0 13l-16-3"/><path class="cab" d="M60 126Q130 96 200 126L212 200 212 400Q206 428 192 436 130 446 68 436 54 428 48 400L48 200Z"/><path class="gl" d="M60 126Q130 96 200 126L192 172Q130 154 68 172Z"/><path class="gl" d="M68 436Q130 446 192 436L184 408Q130 414 76 408Z"/><g class="seat"><rect x="72" y="222" width="50" height="78" rx="14"/><rect x="138" y="222" width="50" height="78" rx="14"/><rect x="80" y="296" width="34" height="14" rx="7"/><rect x="146" y="296" width="34" height="14" rx="7"/><rect x="66" y="326" width="128" height="62" rx="16"/></g><circle class="whl" cx="97" cy="202" r="15"/>
 ${KIND.flatMap(([r, , s]) =>
-  (P[r] || []).map((i, k) => {
+  (P[r] || []).map(i => {
     if (i < 0) return '';
     const o = c.outs[i],
-      [x, y] = r === 'sub' ? subXY(c, P.sub, i, k) : POS[r][k],
+      [x, y] = at[i],
       q = o.on && (!so.size || so.has(i));
     return `<g class="spk ${q ? '' : 'mu'} ${S.tab === 'tune' && S.ch === i ? 'sel' : ''}" style="--c:${col(r)}" data-a="ch" data-i="${i}" role="button" tabindex="0" aria-label="${esc(o.name)}${o.on ? '' : ', muted'}"><circle class="glow" cx="${x}" cy="${y}" r="44" data-g="${700 + i}"/><circle class="hit" cx="${x}" cy="${y}" r="26"/><circle class="dot" cx="${x}" cy="${y}" r="20"/><text x="${x}" y="${y + 5}">${s}</text></g>`;
   }),
@@ -147,12 +180,12 @@ const V = {
       T = S.tb === 'tim',
       b = (m, d, t, l) => `<button data-a="gmove" data-ids="${m}" data-f="${T ? 'delay' : 'gain'}" data-d="${d}" aria-label="${l}">${t}</button>`,
       mv = (m, l) => (m.length ? `<div class="num mv">${b(m, -1, '−', l + ' down')}${b(m, 1, '+', l + ' up')}</div>` : ''),
-      L = k => ['tw', 'mid', 'wf'].map(r => P[r]?.[k] ?? -1).filter(i => i >= 0);
+      L = k => ['tw', 'mid', 'wf'].flatMap(r => (P[r] || []).filter((i, j) => i >= 0 && j % 2 === k));
     const cell = i => {
       if (i < 0) return '<div class="cell"></div>';
       const o = c.outs[i],
         p = 'outs.' + i;
-      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" min="0" max="1000" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
+      return `<div class="cell ${o.on ? '' : 'mu'} ${o.role === 'sub' || P[o.role].length > 2 ? 'sb2' : ''}"><div><button class="nm" data-a="ch" data-i="${i}">${esc(o.name)}</button>${T ? (S.dist ? `<div class="num one"><span><input id="d${i}" type="number" inputmode="decimal" data-p="${p}.dist" min="0" max="1000" value="${o.dist || 0}" aria-label="Distance to ${esc(o.name)}"><small>cm</small></span></div>` : S.unit === 'cm' ? stp(p + '.delay', o.name + ' delay', 1, 'cm', 1, 34.3 / 48) : stp(p + '.delay', o.name + ' delay', 1, 'ms', 2, 1 / 48)) : stp(p + '.gain', o.name + ' level', 0.5, 'dB')}${T ? `<button class="k" data-a="tog" data-k="${p}.inv" aria-pressed="${o.inv}" aria-label="Invert ${esc(o.name)}">Ø</button>` : `<button class="k m" data-a="tog" data-k="${p}.on" aria-pressed="${!o.on}" aria-label="Mute ${esc(o.name)}">M</button><button class="k" data-a="solo" data-i="${i}" aria-pressed="${so.has(i)}" aria-label="Solo ${esc(o.name)}">S</button>`}</div></div>`;
     };
     return `<div class="row sp"><h1>All speakers<small class="pn">Preset ${S.p + 1}, ${esc(c.name)}</small></h1><div class="row opt">${flag('sum', 'Sum')}${flag('ph', 'Phase')}${flag('mko', 'Markers')}${pick(
       'side',
@@ -191,16 +224,21 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
 <div class="tbl"><div class="tr hd"><span></span><div>${T && !S.dist ? `<b>Left side</b>${mv(L(0), 'Left side')}` : '<b>Left</b>'}</div><div>${T && !S.dist ? `<b>Right side</b>${mv(L(1), 'Right side')}` : '<b>Right</b>'}</div><span>${S.dist && T ? '' : 'Together'}</span></div>${KIND.filter(
       ([r]) => P[r],
     )
-      .map(
-        ([r, n]) =>
-          `<div class="tr" style="--c:${col(r)}"><h3>${n}${xsum(Math.max(...P[r]) < 0 ? -1 : P[r].find(i => i >= 0))}</h3>${r === 'sub' && P[r].some(i => i < 0) ? cell(Math.max(...P[r])).replace('class="cell', 'class="cell mid1') : cell(P[r][0]) + cell(P[r][1])}<div class="tg">${
-            S.dist && T
+      .flatMap(([r, n]) =>
+        // One row for each pair. The buttons of the first row move all of that type
+        P[r].flatMap((i, k) => {
+          if (k % 2) return [];
+          const q = [i, P[r][k + 1]],
+            u = q.filter(j => j >= 0);
+          return `<div class="tr${k ? ' nx' : ''}" style="--c:${col(r)}"><h3>${k ? '' : n + xsum(u[0])}</h3>${r === 'sub' && u.length < 2 ? cell(u[0]).replace('class="cell', 'class="cell mid1') : cell(q[0]) + cell(q[1])}<div class="tg">${
+            k || (S.dist && T)
               ? ''
               : mv(
-                  P[r].filter(i => i >= 0),
+                  P[r].filter(j => j >= 0),
                   n,
                 )
-          }</div></div>`,
+          }</div></div>`;
+        }),
       )
       .join('')}</div><p class="note">The curves are worked out from the filters, not measured. ${T ? '' : 'M mutes, S solos.'}</p>`;
   },
