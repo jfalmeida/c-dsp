@@ -175,12 +175,12 @@ static void request(Conn *c, char *h, int hn) { /* h ends in 0; what came after 
         return choose(c, h + hn, len, !net_setup);
     }
     if (post && !strcmp(path, "/update") && !net_setup) {
-        char u[200];
+        char e[1000], u[340]; /* 80 letters, each up to 4 bytes, each byte as %xx */
         int k = 0;
-        header(h, "X-Pass", v, sizeof v); /* %-encoded: a header only takes plain letters */
-        for (char *s = v; *s; s++) {
+        header(h, "X-Pass", e, sizeof e); /* %-encoded: a header only takes plain letters */
+        for (char *s = e; *s && k < (int)sizeof u - 1; s++) {
             unsigned x;
-            if (*s == '%' && sscanf(s + 1, "%2x", &x) == 1) u[k++] = x, s += 2; else u[k++] = *s;
+            if (*s == '%' && s[1] && s[2] && sscanf(s + 1, "%2x", &x) == 1) u[k++] = x, s += 2; else u[k++] = *s;
         }
         u[k] = 0;
         if (!tun_pass(u)) return text(c, "403 Forbidden", "That is not the password of the online access.");

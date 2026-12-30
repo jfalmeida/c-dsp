@@ -52,6 +52,7 @@ static void left(void *x, IOReturn r, void *s) {
 static void *from_net(void *x) {
     uint8_t d[64];
     while (!all(d, 64, 0)) {
+        if (d[1] == 0x11 || d[1] == 0x24) { printf("usbhost: command %02X refused, it could damage the DSP\n", d[1]); break; } /* the same in esp32/main/raw.c */
         IOReturn r = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0, d, 64);
         if (r) { printf("usbhost: the DSP did not take a report (%08x)\n", r); break; }
     }

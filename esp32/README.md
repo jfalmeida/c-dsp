@@ -2,11 +2,10 @@
 
 An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
-**State, 29 December 2026, version 0.3.1: runs on a real board, not yet with the DSP.**
+**State, 30 December 2026: runs on a real board, with the DSP. Version 0.3.2 was only tested on a computer.**
 
-- Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi.
-- An earlier board saw the DSP when the cable had 5 V. It broke before a preset could be read.
-- Still to be tried on a board: reading and writing the DSP, Dirac mode, updates over Wi-Fi, the reset with the button, the online access.
+- Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi, reading the DSP, an update over Wi-Fi, the online access.
+- Still to be tried on a board: long use, Dirac mode, the reset with the button.
 - All of that was tested on a computer (the same app, the simulated DSP), and part of it in the emulator of the ESP32-S3.
 
 ## Cables
@@ -49,7 +48,7 @@ With the device on, hold **BOOT** for 10 seconds. It forgets the network and the
 
 ## Updates
 
-Setup, This device, Update, on the local network: choose `dsp-control.bin`. It asks for the password of the online access, if there is one. Without one, anybody on that network can do it.
+Setup, This device, Update, on the local network: choose `dsp-control.bin`. It asks for the password of the online access, if there is one. Without one, anybody on that network can do it. A bar shows how much was sent, then the restart. The DSP does not have to be on.
 
 The version before stays in the flash. The new one is taken as good after one minute on the network. If the power goes before that, or it does not get to the network in five minutes, the one before comes back. Another update has to wait for that minute.
 

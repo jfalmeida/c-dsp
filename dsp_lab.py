@@ -90,7 +90,14 @@ HOW = {0x20: "  [playing only, not saved]", 0x40: "  [save]"}
 
 
 def describe(f):
-    """One readable line for a frame."""
+    """One readable line for a frame, also when it is shorter than it should be."""
+    try:
+        return in_words(f)
+    except (IndexError, struct.error):
+        return "command %02X, too short" % f[1]
+
+
+def in_words(f):
     c, a = f[1], (f[2] << 8 | f[3]) if len(f) > 4 else 0
     p = (f[3] << 8 | f[4]) if len(f) > 5 else 0
     nm = lambda x: NAMES.get(x, "?")
@@ -164,6 +171,16 @@ def allowed(f):
     if f[1] not in APP or f[0] < SHORT.get(f[1], 3):
         return False
     return f[1] != 4 or f[0] == {0xFFE7: 6, 0xFF80: 6, 0xFF86: 6, 0xFFC8: 8, 0xFFCC: 8, 0xFFD0: 8, 0xFFD4: 8}.get(f[2] << 8 | f[3])
+
+
+def harmful(f):
+    """11 replaces the program of the DSP and 24 rearranges its flash. Not from anybody, not even the official plugin."""
+    return f[1] in (0x11, 0x24)
+
+
+def saved(f, rep):
+    """Did the DSP take this write? 01 is yes. 00 and FF are answers too, but the flash is as it was."""
+    return rep == b"\1" if f[1] in (0x13, 0x30, 0x19, 0x04) else bool(rep)
 
 
 def opens(f):
@@ -855,14 +872,15 @@ class Page:
     DSP is there (FB + {"dsp": true}) and when it is not. What it asks while it is not is thrown away: nothing is kept to do later."""
 
     def __init__(self, hub, who, send):
-        self.hub, self.who, self.send, self.q, self.ready = hub, who, send, asyncio.Queue(), False
+        self.hub, self.who, self.send, self.q, self.ready, self.closed = hub, who, send, asyncio.Queue(), False, False
         hub.pages.add(self)
         self.task = asyncio.ensure_future(self.run())
 
     def put(self, d):
         if d[:1] == b"\xfb":
             return self.hub.settings(self.who, d, self.send)
-        self.q.put_nowait(d)
+        if self.ready or self.q.qsize() < 64:  # with the DSP away nobody takes them from here
+            self.q.put_nowait(d)
 
     def tell(self, there):
         self.send(b"\xfb" + json.dumps({"dsp": there, "ro": self.hub.ro(), "dirac": self.hub.dirac.state}).encode())
@@ -911,6 +929,7 @@ class Page:
 
     def gone(self):
         """The page closed. The last thing a page does is send its changes to be saved: they are here, waiting their turn, and are done first."""
+        self.closed = True
         if self.ready:
             self.q.put_nowait(None)
         else:
@@ -923,6 +942,8 @@ class Page:
 
     def again(self):
         """The DSP went away: wait for it."""
+        if self.closed:  # nobody is left to wait
+            return self.end()
         self.out()
         self.ready = False
         self.tell(False)
@@ -982,6 +1003,8 @@ class Hub:
                 a = 712 + 104 * o + 9
                 live, kept = await self.dsp.request(seal([5, 0x14, a >> 8, a & 255, 5])), await self.dsp.request(seal([6, 0x3D, *(at + 4 * a).to_bytes(3, "big"), 20]))
                 if live[4:8] + live[20:24] != kept[5:9] + kept[21:25]:
+                    if self.ro():
+                        return print("usb     it is playing another preset than %d. Left as it is: this is read only" % (p + 1))
                     f = seal([4, 0x25, p, LOAD])
                     self.note("lab", f, await self.dsp.request(f), "it was playing another preset than %d" % (p + 1))
                     return
@@ -1032,7 +1055,7 @@ class Hub:
                 continue
             for x in v.get(k, [])[:2000]:
                 f = bytes.fromhex(x)
-                if len(f) > 9 and split_frames(f)[0] == [f] and f[1] in (0x13, 0x30) and f[2] == flag:
+                if len(f) > 9 and split_frames(f)[0] == [f] and f[1] in (0x13, 0x30) and f[2] == flag and allowed(f):
                     d[f[3:5]] = (send, f)
 
     # Copies of the presets. Reading one from the DSP takes 146 questions: under a second, or 4 through the helper. So the bridge keeps what it read,
@@ -1123,6 +1146,10 @@ class Hub:
                     if not n:
                         self.note("bridge", f, rep, "one reading for every page")
                     self.learn(f, rep, self)
+                    if self.copies.get(c["p"]) is c and await self.which() != (c["p"], c["stamp"]):  # complete, but the knob changed the preset on the way: half of each
+                        del self.copies[c["p"]]
+                        self.to_disk()
+                        return
                 n = len(c["b"][sec])
                 if sec == 2 and n > 2:
                     need = min(3000, c["b"][2][1] << 8 | c["b"][2][2])
@@ -1225,7 +1252,7 @@ class Hub:
             rep = await self.dsp.request(f)
             if is_write(f):
                 self.note("lab", f, rep, "was left to save")
-            if rep:
+            if saved(f, rep):
                 return rep
         return None
 
@@ -1289,6 +1316,9 @@ class Hub:
     async def one(self, who, f, page=None):
         """One frame, with the turn already taken. Returns what the DSP said, and the frame if it was a write that got there."""
         extra = ""
+        if harmful(f):
+            self.note(who, f, None, "STOPPED: it could damage the DSP")
+            return None, None
         if self.ro() and is_write(f):
             self.note(who, f, None, "STOPPED: read only, run with --write")
             return b"\x01", None
@@ -1297,8 +1327,8 @@ class Hub:
                 self.note(who, f, None, "STOPPED: the app does not use this command")
                 return None, None
             if isinstance(self.dsp, Real) and is_write(f):
-                if f[1] == 0x42 and f[2] < -2 * self.limit():
-                    f, extra = seal([*f[:2], int(-2 * self.limit()), *f[3:-1]]), "volume limited to %g dB" % self.limit()
+                if f[1] == 0x42 and f[2] < self.loudest():
+                    f, extra = seal([*f[:2], self.loudest(), *f[3:-1]]), "volume limited to %g dB" % self.limit()
             if f[1] == 0x42 and f[2] == 0xFF and f[0] > 3:  # only the subwoofer: the volume stays what it is now, not what the page thinks it is
                 v = await self.volume()
                 if v is None:
@@ -1348,6 +1378,9 @@ class Hub:
         if rep is None:  # nobody knows if it got there: everyone reads the preset again (07 02 is what ends a synchronize of the plugin)
             self.doubt = True
             return None, seal([3, 7, 2])
+        if not saved(f, rep):
+            self.doubt = True  # nothing was written, nor plays: what was waiting to be saved goes on waiting
+            return rep, None
         self.wrote(f)
         return rep, f
 
@@ -1373,24 +1406,34 @@ class Hub:
         fs, bad, rest = split_frames(d[4:])
         if bad or rest or len(d) < 4:
             self.note(who, None, bad + rest, "BAD PARCEL")
-        out, done, miss, other = d[:3], [], 0, False
+        out, done, miss, here = d[:3], [], 0, True
         async with self.turn:
             if len(d) > 3 and d[3] < 4 and any(self.bound(f) for f in fs):
-                await self.one(who, seal([5, 5, 0xFF, 0xD8, 1]))
-                other = self.preset != d[3]
+                here = await self.on(who, d[3])
             for f in fs:
-                if other and self.bound(f):
-                    self.note(who, f, None, "STOPPED: it was for preset %d" % (d[3] + 1))
-                    out += b"\1\xfe"
+                if not here and self.bound(f):
+                    self.note(who, f, None, "STOPPED: " + ("the DSP does not say which preset it is on" if here is None else "it was for preset %d" % (d[3] + 1)))
+                    out += b"\0" if here is None else b"\1\xfe"
+                    if here is None:  # as a write with no answer: it is not playing, and a save has to put it there too
+                        self.doubt = True
+                        self.shaky.add(send)
                     continue
+                was = self.preset
                 rep, w = (None, None) if miss > 2 else await self.one(who, f, send)
                 miss = miss + 1 if rep is None else 0
                 out += bytes([len(rep)]) + rep if rep else b"\0"
                 if w:
                     done.append(w)
+                if d[3] < 4 and f[1] == 8 and f[2] == 1:  # others had their turn while this one waited for the reading
+                    here = here and await self.on(who, was)
         send(out)
         for k in range(0, len(done), 40):
             self.tell(done[k:k + 40], send)
+
+    async def on(self, who, p):
+        """With the turn taken: is the DSP on preset p? None if it does not answer: nobody knows, and then nothing is written."""
+        rep, _ = await self.one(who, seal([5, 5, 0xFF, 0xD8, 1]))
+        return self.preset == p if rep and len(rep) > 4 else None
 
     @staticmethod
     def bound(f):
@@ -1408,11 +1451,15 @@ class Hub:
         """The loudest volume let through to the real DSP: the one set in the app (Setup, Limits), which every page shares, or -10 dB while nobody
         said. --cap can only make it lower."""
         try:
-            x = float(json.loads(self.notes["set"][1:].decode())["v"]["cap"])
-            x = x if -40 <= x <= 0 else -10
+            x = json.loads(self.notes["set"][1:].decode())["v"]["cap"]
+            x = x if type(x) in (int, float) and -40 <= x <= 0 else -10
         except (KeyError, ValueError, TypeError):
             x = -10
         return x if self.cap is None else min(x, self.cap)
+
+    def loudest(self):
+        """The same as the DSP counts it, half dB down from the maximum. A limit between two steps is the lower one."""
+        return math.ceil(-2 * self.limit())
 
     async def set_volume(self, who, d, send):
         a, b = d[1], d[2]
@@ -1422,7 +1469,7 @@ class Hub:
             if v is None or self.ro() or not min(v, t) - 2 <= a <= max(v, t) + 2:
                 return send(bytes([0xF8, 0, 255 if v is None else v]))
             if isinstance(self.dsp, Real):
-                b = max(b, int(-2 * self.limit()))
+                b = max(b, self.loudest())
             self.target, self.last = None, v
             if b >= v:
                 await self.one(who, seal([3, 0x42, b]))
@@ -1456,7 +1503,7 @@ class Hub:
         """FB. Works with the DSP away too."""
         try:
             x = json.loads(d[1:3000].decode()).get("dirac")
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             x = None
         if x is not None:  # from any page: the ones on the internet had to know the password
             return self.dirac.want(bool(x), send)
@@ -1464,7 +1511,7 @@ class Hub:
             return self.tunnel.settings(d[1:], send)
         try:  # the numbers of the page that measures the link
             x = json.loads(d[1:3000].decode())["res"]
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             return
         with open(os.path.join(HERE, "measurements.jsonl"), "a") as f:
             f.write(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "measured": x}) + "\n")
@@ -1483,7 +1530,7 @@ class Hub:
                 k = str(m["k"])[:20]
                 if k == "sav":
                     return self.pending(m["v"], send)
-            except (ValueError, KeyError, TypeError, AttributeError):
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
                 return
             if k in self.notes or len(self.notes) < 40:
                 self.notes[k] = d
@@ -1509,12 +1556,16 @@ class Hub:
             return w.close()
         send = lambda x: None if w.is_closing() else w.write(x)
         self.clients.add(send)
-        rest = b""
+        rest, first = b"", True
         try:
             while True:
                 d = await r.read(4096)
                 if not d:
                     break
+                if first and d[0] > 64:  # a letter: a web page is trying to get here through the browser. No frame starts like this, it would be too long
+                    print("plugin  this is not the plugin: refused")
+                    break
+                first = False
                 fs, bad, rest = split_frames(rest + d)
                 if bad:
                     self.note("plugin", None, bad, "bytes not understood")
@@ -1522,17 +1573,18 @@ class Hub:
                     await self.handle("plugin", f, send)
         except ConnectionError:
             pass
-        self.clients.discard(send)
-        w.close()
-        print("plugin  disconnected")
-        self.left()
+        finally:  # whatever happened: a client left here would keep the USB
+            self.clients.discard(send)
+            w.close()
+            print("plugin  disconnected")
+            self.left()
 
     async def web(self, r, w):
         try:
             head = (await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)).decode("latin1")
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError):
             return w.close()
-        path = head.split(" ")[1]
+        path = (head.split("\r\n")[0].split(" ") + [""])[1]
         h = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in head.split("\r\n")[1:])}
         if not our_name(h.get("host", "")):
             w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -1709,7 +1761,7 @@ class Tunnel:
             for k in [k for k in (self.key, self.next) if k]:
                 try:
                     st = await self.connect(k)
-                except (OSError, EOFError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError) as x:  # ssl errors are OSError
+                except Exception as x:  # whatever it was: it tries again, and does not end here without a word
                     st = "lost" if self.state == "on" else "none"
                     if self.state != "none":
                         print("online  %s %s" % (type(x).__name__, x))
@@ -1719,7 +1771,7 @@ class Tunnel:
                 # Another address of the same server, which still has the key made for the old one. Tell it the new key there, and come back
                 try:
                     st = await self.connect(self.old[1], self.old[0])
-                except (OSError, EOFError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError):
+                except Exception:
                     st = "key"
                 if st == "moved":
                     self.old = None
@@ -2023,8 +2075,22 @@ async def main(o):
     print("  Log:     %s\n" % hub.path)
     if not o.no_browser:
         webbrowser.open(url)
+    # Asked to end (Ctrl+C, the terminal closed, kill): only this stops, not what reads the DSP, because there may be something to save. Asked again, all stops
+    stop, loop = asyncio.Event(), asyncio.get_running_loop()
+    ends = [getattr(signal, s) for s in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, s)]
+
+    def enough():
+        stop.set()
+        for s in ends:
+            loop.remove_signal_handler(s)
     try:
-        await asyncio.Event().wait()
+        for s in ends:
+            loop.add_signal_handler(s, enough)
+    except NotImplementedError:  # Windows
+        pass
+    try:
+        await stop.wait()
+        print("\nStopped.")
     finally:
         web.close()
         dsp.quit = True

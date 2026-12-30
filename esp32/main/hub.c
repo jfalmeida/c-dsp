@@ -1,6 +1,7 @@
 /* Pages, the copies of the presets, what is still to be saved, the volume. See core.h */
 #include "core.h"
 #include "cJSON.h"
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -385,11 +386,13 @@ static void wrote(const u8 *f) {
         preset = f[2] & 3;
     }
 }
+/* Did the DSP take this write? 01 is yes. 00 and FF are answers too, but the flash is as it was */
+static bool saved(const u8 *f, const u8 *rep, int n) { return bound(f) ? n == 1 && rep[0] == 1 : n >= 0; }
 /* One of our own frames. Three tries */
 static int sure(const u8 *f, u8 *rep) {
     int n = -1;
     if (to_flash(f)) soil();
-    for (int t = 0; t < 3 && n < 0 && open_; t++) n = ask(f, rep);
+    for (int t = 0; t < 3 && n < 0 && open_; t++) if (!saved(f, rep, n = ask(f, rep))) n = -1;
     return n;
 }
 /* The power of the car can go at any moment, also half way through saving. So the list of what is about to be written to the flash of the DSP is kept
@@ -530,7 +533,7 @@ static int volume(void) {
     return ask(F(5, 5, 0xFF, 0xDA, 1), r) < 5 ? -1 : r[4];
 }
 static double cap = -10; /* the loudest volume let through: the one set in the app, or -10 dB while nobody said */
-static int cap_v(void) { return (int)(-2 * cap); }
+static int cap_v(void) { return (int)ceil(-2 * cap); } /* a limit between two steps is the lower one */
 
 /* ---- one frame of a page. The size of the answer or -1, and in w what the others have to know (w[0] = 0: nothing) */
 static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
@@ -538,6 +541,7 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     memcpy(f, in, in[0] + 1);
     w[0] = 0;
     if (!allowed(f)) return -1;
+    if (f[1] == 0x42 && f[2] < cap_v()) { f[2] = cap_v(); seal(f); }
     if (f[1] == 0x42 && f[2] == 0xFF && f[0] > 3) { /* only the subwoofer: the volume stays what it is now */
         int v = volume();
         if (v < 0) return -1;
@@ -545,7 +549,6 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
         seal(f);
     }
     if (f[1] == 0x25 && f[0] == 4 && !f[3]) { f[3] = 2; seal(f); } /* a page from before 29 December 2026: it changed the number and not the sound */
-    if (f[1] == 0x42 && f[2] < cap_v()) { f[2] = cap_v(); seal(f); }
     if ((f[1] == 8 && f[2] == 1) || f[1] == 0x25) save_pending(false); /* before anyone reads the flash, or the DSP does */
     if (f[1] == 8) {
         int n = reading(f, p, rep);
@@ -570,6 +573,7 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
         memcpy(w, F(3, 7, 2), 4);
         return -1;
     }
+    if (!saved(f, rep, n)) { doubt = true; return n; } /* nothing was written, nor plays: what was waiting to be saved goes on waiting */
     wrote(f);
     if (f[1] == 0x25) finish();
     memcpy(w, f, f[0] + 1);
@@ -580,7 +584,7 @@ static void parcel(Page *p, const u8 *d, int n) {
     Buf out = {0}, done = {0}, list = {0}, got = {0};
     u8 rep[64], w[64];
     int i = 4, miss = 0, saves = 0;
-    bool any = false, other = false, here = true;
+    bool any = false, other = false, silent = false, here = true;
     const u8 *f;
     add(&out, d, 3);
     while ((f = frame(d, n, &i))) {
@@ -589,11 +593,12 @@ static void parcel(Page *p, const u8 *d, int n) {
         if (here && allowed(f) && to_flash(f)) add(&list, f, f[0] + 1), saves++;
     }
     if (d[3] < 4 && any) {
-        one(F(5, 5, 0xFF, 0xD8, 1), p, rep, w);
-        other = preset != d[3];
+        silent = one(F(5, 5, 0xFF, 0xD8, 1), p, rep, w) < 5; /* nobody knows which preset it is on, and then nothing is written */
+        other = !silent && preset != d[3];
     }
-    if (saves > 1 && !other) journal(&list);
+    if (saves > 1 && !other && !silent) journal(&list);
     for (i = 4; (f = frame(d, n, &i));) {
+        if (silent && bound(f)) { add(&out, "\0", 1); doubt = p->shaky = true; continue; } /* as a write with no answer: a save has to make it play too */
         if (other && bound(f)) { add(&out, "\1\xfe", 2); continue; }
         if (f[1] == 0x25) paid(preset, &got), got.n = 0;
         int k = miss > 2 ? -1 : one(f, p, rep, w);
