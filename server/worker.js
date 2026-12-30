@@ -73,6 +73,9 @@ export class Car extends DurableObject {
   }
   async setKey(k) {
     await this.kv.put({ key: await sha(k), sign: hex(crypto.getRandomValues(new Uint8Array(32))) });
+    // What was wrong with the key before may be the right one now: the new password typed a moment too soon, or a bridge on its way to another address
+    const f = [...(await this.kv.list({ prefix: 'f:' })).keys()];
+    while (f.length) await this.kv.delete(f.splice(0, 128));
   }
   async mac(text) {
     const k = await crypto.subtle.importKey('raw', enc.encode(await this.kv.get('sign')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
