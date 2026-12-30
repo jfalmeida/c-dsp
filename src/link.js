@@ -34,6 +34,8 @@ const fresh = () => ({
   cap: -10,
   guard: 2000,
   tab: 'listen',
+  vu: [0, 1],
+  vur: 0,
   ch: -1,
   sect: 'xo',
   band: 0,

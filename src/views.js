@@ -50,6 +50,7 @@ const NAV = [
     'Signal',
     '<circle cx="5" cy="6" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="12" r="2.4"/><path d="M7.400 6.500C13 7 12 12 16.500 12M7.400 17.500C13 17 12 12 16.500 12"/>',
   ],
+  ['meters', 'Meters', '<path d="M3 18a9 9 0 0 1 18 0"/><path d="M12 18l4.500-6.500"/><circle cx="12" cy="18" r="1.200"/>'],
   ['setup', 'Setup', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>'],
 ];
 // The car: where each output sits, from its speaker type and side
@@ -159,7 +160,34 @@ const warn = () => {
   const o = BR && !live() && !S.own[S.p] ? null : risky(C());
   return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
 };
+// The needles. A dial goes by amplitude, as a real one: the loud end takes most of the arc. d is in dB below the top of the scale
+const deg = d => -37 + 69 * 10 ** (d / 40);
+// Everything over the picture goes by its pixels: AX, AY is the corner of amp.webp in them, 1416 x 650 its size
+const AX = 60,
+  AY = 110,
+  spot = (x, y, w, h) => `left:${(((x - AX) / 1416) * 100).toFixed(2)}%;top:${(((y - AY) / 650) * 100).toFixed(2)}%;width:${((w / 1416) * 100).toFixed(2)}%;height:${((h / 650) * 100).toFixed(2)}%`;
+const dial = k => {
+  const i = S.vu[k],
+    at = (d, r) => {
+      const a = (deg(d) * Math.PI) / 180;
+      return [r * Math.sin(a), -r * Math.cos(a)].map(x => x.toFixed(1));
+    },
+    arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 0 1 ${at(b, r)}`,
+    n = esc(C().ins[i].name);
+  // The glass is 458 x 147; the needle turns about a point well below it
+  return `<button class="dial" style="${spot(k ? 840 : 239, 305, 458, 147)}" data-a="vuin" data-k="${k}" aria-label="Meter ${k ? 'right' : 'left'}: input ${i + 1}, ${n}. Change input"><svg viewBox="-229 -388 458 147" aria-hidden="true"><path class="ln" d="${arc(-60, -6, 340)}"/><path class="hot" d="${arc(-6, 0.4, 342)}"/>${[-40, -30, -20, -15, -10, -6, -3, 0]
+    .map(d => {
+      const [t, w] = at(d, 366);
+      return `<path class="${d < -6 ? 'ln' : 'ln r'}" d="M${at(d, 340)}L${at(d, 353)}"/>${d === -15 || d === -30 ? '' : `<text class="${d < -6 ? '' : 'r'}" x="${t}" y="${+w + 5}">${d - S.vur || '0'}</text>`}`;
+    })
+    .join('')}${[-35, -25, -22.5, -17.5, -12.5, -11.2, -9, -8, -7, -5, -4, -2, -1].map(d => `<path class="ln ${d < -6 ? 'th' : 'th r'}" d="M${at(d, 340)}L${at(d, 347)}"/>`).join('')}<text class="u" y="-303">dB</text><text class="who" y="-272">${i + 1}   ${n}</text></svg><svg class="nl" viewBox="-229 -388 458 147" aria-hidden="true"><g class="ndl" data-vu="${k}"><path class="sh" d="M5 0L3 -354"/><path d="M0 0V-358"/></g><circle class="lamp" data-vl="${k}" cx="208" cy="-372" r="5"/></svg><i class="dim"></i></button>`;
+};
 const V = {
+  meters() {
+    needles();
+    const key = (x, a, on, t, l) => `<button class="key" style="${spot(x - 34, 530, 68, 106)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`;
+    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume.</p></div>`;
+  },
   listen() {
     const c = C();
     return `<div id="ls"><section class="ctl"><div class="big" id="bv"></div><div class="fad"><button data-a="vol" data-d="-1" aria-label="Volume down 1 dB">−</button>${rng('vol', S.vol, -60, S.cap, 'Volume')}<button data-a="vol" data-d="1" aria-label="Volume up 1 dB">+</button></div><p class="note">Stops at ${nf(S.cap)} dB, the limit you set.${live() || lost ? '' : ' <strong>This is a simulation: nothing is sent to the DSP, and the glow is made up.</strong>'}</p>${warn()}
@@ -573,6 +601,13 @@ function head() {
   }
   $('#bu').disabled = !U.length;
   $('#br').disabled = !R.length;
+  $('#app').classList.toggle('full', vuf && S.tab === 'meters');
+  if ($('#vuv')) {
+    $('#vuv').textContent = $('#hv').textContent;
+    $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
+    $('#vol').value = S.vol;
+    $('#vu').classList.toggle('dark', S.mute || (lost && !live()));
+  }
   const b = $('#bv');
   if (b) {
     b.innerHTML = blind() ? '–' : S.mute ? 'Muted' : nf(v) + '<small>dB</small>';

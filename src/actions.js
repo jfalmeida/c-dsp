@@ -24,6 +24,41 @@ function base() {
   });
   bas = B;
 }
+// Needles with weight: about 0.3 s to get there and a little past it, as in a VU meter. They stop when the page is left
+const ndl = [0, 1].map(() => ({ x: -37, s: 0, hot: 0 }));
+let vuf = false,
+  kn = null,
+  nda = 0,
+  ndt = 0;
+function needles() {
+  if (!nda) ndt = 0, (nda = requestAnimationFrame(sway));
+}
+function sway(t) {
+  const G = document.querySelectorAll('[data-vu]');
+  if (!G.length) return (nda = 0);
+  nda = requestAnimationFrame(sway);
+  const dt = Math.min(0.05, ndt ? (t - ndt) / 1000 : 0),
+    now = Date.now() / 1000;
+  ndt = t;
+  G.forEach(e => {
+    const k = +e.dataset.vu,
+      n = ndl[k],
+      i = S.vu[k],
+      fake = bas[680 + i] + 9 * Math.abs(Math.sin(now * 3.4 + k * 0.3)) ** 5 - 6 + 3 * Math.sin(now * 1.3 + k),
+      raw = live() ? lvl[680 + i] : lost ? -120 : fake,
+      d = Number.isFinite(raw) ? raw + S.vur : -120,
+      to = clamp(deg(clamp(d, -120, 6)), -37, 35);
+    for (let j = 0; j < 4; j++) {
+      n.s += ((to - n.x) * 169 - n.s * 21) * (dt / 4);
+      n.x += n.s * (dt / 4);
+    }
+    if (n.x < -39) (n.x = -39), (n.s = 0);
+    if (n.x > 36) (n.x = 36), (n.s = 0);
+    if (Number.isFinite(raw) && raw > -1) n.hot = now + 1;
+    e.style.transform = `rotate(${n.x.toFixed(2)}deg)`;
+    document.querySelector(`[data-vl="${k}"]`)?.classList.toggle('on', now < n.hot);
+  });
+}
 let turn = 0,
   tk = 0,
   idle = 0;
@@ -46,15 +81,19 @@ setInterval(() => {
   if (document.hidden) return;
   // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish.
   // What is not saved yet is saved first
-  if (S.nap && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
+  const wat = S.tab === 'meters' && Date.now() - used_ < 1800000;
+  if (S.nap && !wat && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
+  // Watching the needles is using the page, for half an hour
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
-  if (live() && !fly.some(x => x.poll) && !(ON && Date.now() - used_ > 300000 && ++idle % 8)) {
+  if (live() && !fly.some(x => x.poll) && !(ON && !wat && Date.now() - used_ > 300000 && ++idle % 8)) {
     const l = [rd(0xffd8, 4), rd(0xffe9, 1)];
     const a = cm
       ? [[688, 12]]
-      : S.tab === 'signal'
+      : S.tab === 'meters'
+        ? [[680, 8]]
+        : S.tab === 'signal'
         ? [
             [680, 8],
             [700, 12],
@@ -142,7 +181,7 @@ const A = {
     $('#ff input')?.focus();
   },
   go(d) {
-    S[d.k] = d.k === 'dst' ? +d.v : d.v;
+    S[d.k] = d.k === 'dst' || d.k === 'vur' ? +d.v : d.v;
     toast('');
     if (d.k === 'tab') {
       $('#view').scrollTop = 0;
@@ -281,6 +320,15 @@ const A = {
     change('addb', c => {
       for (const i of [S.ch, o.lq]) if (i >= 0) c.outs[i].peq[j] = pk(1000, 0, Q0.PK);
     });
+  },
+  vufull() {
+    vuf = !vuf;
+    render();
+  },
+  vuin(d) {
+    S.vu[d.k] = (S.vu[d.k] + 1) % 8;
+    save();
+    render();
   },
   vol(d) {
     setVol(S.vol + +d.d);
@@ -547,7 +595,7 @@ const A = {
   },
 };
 // With the DSP away, or with a bench that only reads, looking around works and changing does not
-const LOOK = new Set(['go', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
+const LOOK = new Set(['go', 'vuin', 'vufull', 'unit', 'ch', 'all12', 'node', 'seed', 'tolink', 'wake', 'mdoff', 'band', 'flag', 'mclr', 'conn', 'xml', 'copyx', 'tun', 'out']);
 const stop = any => {
   const w = locked();
   if (!w || (any && !lost && !ro && !asleep)) return false; // any: also while the preset is being read
@@ -806,6 +854,28 @@ for (const x of ['pointerup', 'pointercancel'])
 // The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
 // changes nothing, so the volume cannot go to the end of the bar by accident
 let bar = null;
+// The knob of Meters turns with the finger, from where it is: touching it moves nothing
+const kang = e => {
+  const b = $('#vuk').getBoundingClientRect();
+  return (Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2) * 180) / Math.PI;
+};
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest?.('#vuk') || e.button || stop()) return;
+  e.preventDefault();
+  kn = { a: kang(e), v: S.vol, id: e.pointerId };
+});
+document.addEventListener('pointermove', e => {
+  if (!kn || e.pointerId !== kn.id || !$('#vuk')) return;
+  const a = kang(e),
+    r = $('#vol');
+  kn.v = clamp(kn.v + ((((a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
+  kn.a = a;
+  const x = Math.round(kn.v * 2) / 2;
+  if (x === S.vol) return;
+  r.value = x;
+  r.dispatchEvent(new Event('input', { bubbles: true }));
+});
+for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (kn = null));
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
   if (!b || e.button) return;
@@ -874,6 +944,8 @@ function boot(h) {
   S.hw = { ...HW, ...S.hw };
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
+  if (!Array.isArray(S.vu) || S.vu.length !== 2) S.vu = [0, 1];
+  if (![0, 10, 20].includes(S.vur)) S.vur = 0;
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
   nbs.clear();
   S.dist = false;

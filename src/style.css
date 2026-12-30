@@ -1713,3 +1713,246 @@ a.b {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Meters: a made-up amplifier. The picture has the box, the lit windows, the knob and four buttons; the scales, the needles and the words are drawn over it. --u is one pixel of the picture. The same by day and by night */
+[data-tab="meters"] main {
+  display: grid;
+  align-content: safe center;
+  padding: 16px;
+  background: #000;
+}
+[data-tab="meters"] .hvol {
+  display: none;
+}
+#app.full {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#app.full :is(header, nav),
+#app.full #wait,
+#app.full #vu > .note {
+  display: none;
+}
+#vu {
+  width: 100%;
+  max-width: min(1700px, calc((100vh - 150px) * 2.178));
+  margin: 0 auto;
+}
+#vu > .note {
+  margin-top: 12px;
+  color: #a9adb3;
+}
+.full #vu {
+  max-width: calc((100vh - 32px) * 2.178);
+}
+.amp {
+  --u: calc(100cqw / 1416);
+  position: relative;
+  container-type: inline-size;
+  color: #d6dae0;
+}
+.ph {
+  position: relative;
+  aspect-ratio: 1416 / 650;
+  background: url(amp.webp) 0 0 / 100% 100%;
+}
+.ph > *,
+.bt > * {
+  position: absolute;
+}
+.dial {
+  overflow: hidden;
+  border-radius: 2px;
+}
+.dial svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dial path {
+  fill: none;
+  stroke: #06122b;
+  stroke-width: 2.4;
+}
+.dial .ln.th {
+  stroke-width: 1.3;
+}
+.dial .ln.r {
+  stroke: #8a0016;
+}
+.dial .hot {
+  stroke: #a3001a;
+  stroke-width: 6;
+}
+.dial text {
+  font: 600 18px "Barlow Semi Condensed", Barlow, sans-serif;
+  text-anchor: middle;
+  fill: #06122b;
+}
+.dial text.r {
+  fill: #8a0016;
+}
+.dial text.who {
+  font-size: 15px;
+  white-space: pre;
+}
+.dial .ndl {
+  transform: rotate(-37deg);
+  transform-origin: 0 0;
+}
+.dial .ndl path {
+  stroke: #03060d;
+  stroke-width: 2.2;
+}
+.dial .ndl .sh {
+  stroke: #0a1f5a40;
+  stroke-width: 5;
+}
+.dial .lamp {
+  fill: #2b3f77;
+}
+.dial .lamp.on {
+  fill: #ff2412;
+}
+.dim {
+  position: absolute;
+  inset: 0;
+  background: #02040a;
+  opacity: 0;
+  transition: opacity 1.2s;
+}
+.dark .dim {
+  opacity: 0.86;
+}
+.pw {
+  border-radius: 50%;
+  background: #6fa8ff;
+  box-shadow: 0 0 calc(12 * var(--u)) calc(3 * var(--u)) #3f86ff;
+}
+.dark .pw {
+  background: #ff3a24;
+  box-shadow: 0 0 calc(12 * var(--u)) calc(3 * var(--u)) #ff2a12;
+}
+.amp .vv {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font: 600 calc(31 * var(--u)) / 1.1 "Barlow Semi Condensed", Barlow, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ph input {
+  left: 50%;
+  top: 80%;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.kn {
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+}
+.ph:has(input:focus-visible) .kn {
+  outline: 2px solid #6fa8ff;
+}
+.kn svg {
+  position: absolute;
+  inset: 0;
+  stroke: #c3c7cd;
+  stroke-width: 2;
+}
+.kn > i {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--a, -135deg));
+}
+.kn > i::after {
+  content: "";
+  position: absolute;
+  left: 48.7%;
+  top: 17.5%;
+  width: 2.6%;
+  height: 12%;
+  border-radius: 9px;
+  background: #0b0d10;
+}
+.bt span {
+  text-align: center;
+  font-size: calc(18 * var(--u));
+  line-height: 1.3;
+  color: #a9adb3;
+}
+.key {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: calc(5 * var(--u));
+  padding: calc(3 * var(--u)) 0 0;
+  border-radius: calc(6 * var(--u));
+  font-size: calc(22 * var(--u));
+  line-height: 1;
+  font-weight: 600;
+}
+.key i {
+  width: calc(20 * var(--u));
+  height: calc(4 * var(--u));
+  border-radius: 9px;
+  background: #3b3e43;
+}
+.key[aria-pressed="true"] i {
+  background: #7db2ff;
+  box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #3f86ff;
+}
+.key:not([data-a="preset"]) {
+  align-content: center;
+  height: 10.5% !important;
+  margin-top: calc(24 * var(--u));
+  padding: 0;
+  background: #0c0d0e;
+  box-shadow:
+    inset 0 1px 2px #000,
+    0 1px 0 #ffffff1f;
+}
+/* A phone held upright: the buttons go below the picture, at the size of a finger. Full turns the amplifier on its side */
+@media (max-width: 760px) and (orientation: portrait) {
+  #app:not(.full) .bt {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding-top: 8px;
+  }
+  #app:not(.full) .bt > * {
+    position: static;
+    width: auto !important;
+    height: auto !important;
+  }
+  #app:not(.full) .bt span {
+    grid-column: 1/-1;
+    padding-top: 8px;
+    text-align: left;
+    font-size: 15px;
+  }
+  #app:not(.full) .key {
+    align-content: center;
+    gap: 7px;
+    height: 56px !important;
+    margin: 0;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 18px;
+    background: #1b1d20;
+  }
+  #app:not(.full) .key i {
+    width: 20px;
+    height: 4px;
+  }
+  .full .amp {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: min(100vh, 217.8vw);
+    width: min(100dvh, 217.8vw);
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}

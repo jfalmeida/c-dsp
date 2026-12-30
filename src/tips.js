@@ -9,6 +9,8 @@ const spkTip = i => {
   return `${o.name}: ${ROLES[o.role].toLowerCase()}, output ${i + 1}. ${o.on ? `Level ${nf(o.gain)} dB, ${plays(o)}.` : 'Muted.'}`;
 };
 const TA = {
+  vufull: 'Hides the menus, or brings them back.',
+  vuin: 'Tap to show the next input on this dial.',
   seed: 'Opens the Dirac page, where this channel is drawn: measured, filter and expected result.',
   undo: 'Takes back the last change made in this browser to this preset. What other pages changed stays.',
   redo: 'Puts back the change you just undid.',
@@ -104,6 +106,7 @@ const TG = {
     tune: 'Tuning: the crossover, EQ, level and delay of each speaker.',
     dirac: 'What Dirac Live measured in this preset, the filter it applies and the expected result.',
     signal: 'Wiring: which input feeds which speaker.',
+    meters: 'Two needles that follow the inputs of the DSP.',
     setup: 'Connection, files, limits and hardware options.',
   },
   side: {

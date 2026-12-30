@@ -5,6 +5,7 @@
 #   online.js   Setup, Online access
 #   actions.js  what buttons, fields and drags do
 #   tips.js     the description of each control
+#   amp.webp    the amplifier of Meters: a made-up one, drawn for this app
 # All but core.js share one scope, in this order.
 import base64, re
 
@@ -14,7 +15,7 @@ for family, name, weights in (('Barlow', 'barlow', (400, 500, 600)), ('Barlow Se
         font = base64.b64encode(open('fonts/%s-latin-%d-normal.woff2' % (name, w), 'rb').read()).decode()
         FF += '@font-face{font-family:"%s";font-weight:%d;font-display:swap;src:url(data:font/woff2;base64,%s) format("woff2")}\n' % (family, w, font)
 # Light and dark: style.css writes both with light-dark(), which old browsers do not know, so they become two sets of variables
-css = open('style.css').read()
+css = open('style.css').read().replace('url(amp.webp)', 'url(data:image/webp;base64,%s)' % base64.b64encode(open('amp.webp', 'rb').read()).decode())
 a = css.index(':root {')
 b = css.index('}', a)
 light, dark = [], []
