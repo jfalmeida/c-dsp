@@ -114,7 +114,7 @@ async def main():
         if await T(A, 'S.mute'): await T(A, '(A.mute(),1)')
         # ---- fields and touches
         await A.click('#nav [data-v=tune]'); await T(A, '(A.all12(),1)'); await A.fill('#c-outs-0-gain', '-7'); await A.click('[data-k="outs.1.gain"][data-d="0.5"]'); g2 = await T(A, 'C().outs[1].gain'); await asyncio.sleep(.2); ok('the first tap after typing counts', await T(A, 'C().outs[0].gain') == -7 and g2 != -8, g2)
-        await A.focus('#c-outs-0-gain'); await A.keyboard.press('Control+a'); await A.keyboard.type('-4,5'); await A.keyboard.press('Enter'); ok('a decimal comma', await T(A, 'C().outs[0].gain') == -4.5, await T(A, 'C().outs[0].gain'))
+        await A.focus('#c-outs-0-gain'); await A.keyboard.press('ControlOrMeta+a'); await A.keyboard.type('-4,5'); await A.keyboard.press('Enter'); ok('a decimal comma', await T(A, 'C().outs[0].gain') == -4.5, await T(A, 'C().outs[0].gain'))
         await A.click('#nav [data-v=setup]'); c0 = await T(A, 'S.cap'); await A.fill('#cap', ''); await A.keyboard.press('Tab'); ok('an empty limit keeps the old one', await T(A, 'S.cap') == c0); await A.fill('#cap', '12'); await A.keyboard.press('Tab'); ok('  and 12 is taken as -12', await T(A, 'S.cap') == -12); await A.fill('#cap', '-10'); await A.keyboard.press('Tab'); await close(A)
         knob(vol=-40); M = await page(viewport={'width': 390, 'height': 800}, has_touch=True, is_mobile=True); cdp = await M.context.new_cdp_session(M)
         async def swipe(x, y, dx, dy, n=12):

@@ -40,6 +40,7 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_drop.py` | Lists that stay open while the DSP is polled |
 | `t_emu.py` | The real firmware of the ESP32 in the emulator: start, power cuts, updates and the return to the version before. About ten minutes |
 | `t_esp.py` | The bridge of the ESP32, built for this computer, against the app: 400 random messages compared with `dsp_lab.py`, power cuts, a DSP that goes away, rubbish |
+| `t_raw.py` | Carrying the USB of the Dirac program over TCP, with stand-ins at both ends |
 | `t_raw_esp.py` | Dirac mode of the same bridge: the DSP given to a computer and taken back, with what can go wrong |
 | `t_save.py` | What a save leaves in the DSP when a write gets no answer, the power goes or something else changes the preset, and who can change the password. Needs the same as `t_esp.py` |
 | `t_esp_online.py` | The same bridge with the online access, server included |
@@ -53,11 +54,13 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_meters.py` | The Meters page: the needles, the input of each dial, the scale, and that it fits |
 | `t_mode.py` | Dirac mode, with a stand-in for the official program |
 | `t_online.py` | Online access, server included |
+| `t_preset.py` | Changing preset: what the DSP loads, and what plays |
 | `t_pull.py` | Reading a preset another program changed. `ext.js` makes those changes |
 | `t_race.py` | Three pages reading and changing preset at the same time (read) |
 | `t_remote.py` | Changes made at the wired knob or the remote (read) |
 | `t_review.py` | One check per fault found in the review of December 2026 |
 | `t_role.py` | Speaker types (read) |
+| `t_safe.py` | What must not happen: a loud jump of the volume, a write in the wrong preset, a refused save taken for good, commands that could damage the DSP, a name that runs as code |
 | `t_slow.py` | Three pages on a DSP as slow as the real one |
 | `t_sub.py` | The subwoofers in the drawing of the car (read) |
 | `t_two.py` | Two pages changing things at the same time (`DIFFERENT` lines are faults) |

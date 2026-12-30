@@ -60,7 +60,8 @@ async def main():
         # the real mode, with a stand-in for the official helper that is started and stopped as a program
         d = tempfile.mkdtemp(); h = os.path.join(d, 'helper'); open(h, 'w').write(STAND % (sys.executable, os.getcwd(), os.path.join(d, 'state.json'))); os.chmod(h, 0o755)
         up = lambda: subprocess.run(['pgrep', '-f', h], capture_output=True, text=True).stdout.split()
-        def helpers(): return [x for x in up() if h in open('/proc/%s/cmdline' % x).read() and 'dsp_lab.py' not in open('/proc/%s/cmdline' % x).read()]
+        cmd = lambda x: subprocess.run(['ps', '-o', 'command=', '-p', str(x)], stdout=subprocess.PIPE, text=True).stdout
+        def helpers(): return [x for x in up() if h in cmd(x) and 'dsp_lab.py' not in cmd(x)]
         for write in (False, True):
             q = lab('real', '--helper', h, *(['--write'] if write else []))
             try:

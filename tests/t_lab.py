@@ -40,7 +40,7 @@ async def main():
       fs,bad,_=split_frames(x);assert len(fs)==1 and not bad,(len(fs),x.hex());got.append(fs[0]);y=await d.request(fs[0]);w.write(y[:max(1,y[0])] if y else b'\1');await w.drain()
   srv=await asyncio.start_server(helper,'127.0.0.1',5333)
   for a in((),('--write','--lan')):
-    got.clear();p=await asyncio.to_thread(subprocess.Popen,[sys.executable,'-u','dsp_lab.py','real','--no-browser','--helper','/bin/true',*a],stdout=open('tests/out/out.txt','w'),stderr=subprocess.STDOUT)
+    got.clear();p=await asyncio.to_thread(subprocess.Popen,[sys.executable,'-u','dsp_lab.py','real','--no-browser','--helper',shutil.which('true'),*a],stdout=open('tests/out/out.txt','w'),stderr=subprocess.STDOUT)
     await asyncio.sleep(2.5);await app(True)
     from dsp_lab import is_write,lan_ip
     ip=lan_ip();

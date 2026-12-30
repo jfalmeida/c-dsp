@@ -6,14 +6,14 @@ This is a personal project. It is not made or supported by miniDSP.
 
 ## Status
 
-29 December 2026:
+30 December 2026:
 
 | Part | Tried on the real thing | Still to be tried |
 |---|---|---|
 | The app and `dsp_lab.py` on a Mac, with a real C-DSP (firmware 2.11, on the bench, no amplifiers) | Reading the four presets, changing preset, volume, mute, playing without saving, saving. A whole tuning sent and saved in about 9 s, equal when read back, and still there after a power cut | With amplifiers and in the car |
 | Dirac Live through `dirac/`, with the USB carried over TCP inside one Mac | It connects and exports (7 channels in about 2 s), also from the button in the app. The app reads and draws the filters it left | Over Wi-Fi |
 | Online access on Cloudflare | The app on a phone, with the real DSP on the Mac | In the car |
-| The firmware of the ESP32-S3 (`esp32/`, version 0.3.1) | On a board: it starts, joins the hotspot of a phone, serves the app and shows its log over Wi-Fi. An earlier board saw the DSP, with 5 V on the cable | Reading and writing the DSP from the board, Dirac mode, updates over Wi-Fi |
+| The firmware of the ESP32-S3 (`esp32/`) | On a board: it starts, joins the network, serves the app, reads the DSP, is updated over Wi-Fi and is reached through the server | Version 0.3.2, long use, Dirac mode |
 | The board for the car | Nothing: it is a plan | All of it |
 
 The protocol comes from reading the official plugin (v1.14) and the firmware of the DSP, and was then checked on the real one.
