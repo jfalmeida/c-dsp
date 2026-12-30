@@ -1237,11 +1237,15 @@ svg.ch text {
     opacity: 0;
   }
 }
-.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'])),
+.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'], [data-a='vufull'])),
 .held .hvol,
 .held #ps {
   opacity: 0.45;
   transition: opacity 0.15s 0.35s;
+}
+/* the bar under the knob of Meters is never seen */
+.held #vuk + input {
+  opacity: 0 !important;
 }
 /* these do not need the DSP */
 .held #view :is(#ff input, #tf input, [data-a='fwo']):not(:disabled) {
@@ -1775,7 +1779,6 @@ a.b {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 #app.full :is(header, nav),
-#app.full #wait,
 #app.full #vu > .note {
   display: none;
 }

@@ -1,6 +1,8 @@
 // Setup, Online access. The settings live in the bridge, which tells every local page how it is going (FB + JSON). The password goes there once and never comes back
 let tn = null,
   tnE = '',
+  tfK = null, // the form of the online access with something typed in it: it stays until the bridge takes it
+  tfS = false, // sent, no answer yet
   tnO = false,
   fw = null, // the ESP32: version, network, local address. dsp_lab.py has none
   fwW = '', // the form that is open: wifi or file
@@ -43,6 +45,8 @@ function tunned(u) {
   if (!('on' in m)) return m.fw && S.tab === 'setup' ? softR() : 0;
   tn = m;
   tnE = m.err || '';
+  if (tfS && !tnE) tfK = null;
+  tfS = false;
   if (tnE)
     toast(
       {
@@ -191,5 +195,7 @@ document.addEventListener('submit', e => {
     pw = $('#tp').value.trim().normalize('NFC');
   const old = ($('#to')?.value || '').trim().normalize('NFC');
   document.activeElement?.blur();
+  tfS = true;
   tunTx({ on: true, url: u, pw, old });
 });
+document.addEventListener('input', e => (tfK = e.target.closest?.('#tf') || tfK));

@@ -1229,11 +1229,15 @@ svg.ch text {
     opacity: 0;
   }
 }
-.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'])),
+.held #view :is(input, select, label.b, .fad, .pre, svg, [data-a]:not([data-a='go'], [data-a='ch'], [data-a='all12'], [data-a='node'], [data-a='vufull'])),
 .held .hvol,
 .held #ps {
   opacity: 0.45;
   transition: opacity 0.15s 0.35s;
+}
+/* the bar under the knob of Meters is never seen */
+.held #vuk + input {
+  opacity: 0 !important;
 }
 /* these do not need the DSP */
 .held #view :is(#ff input, #tf input, [data-a='fwo']):not(:disabled) {
@@ -1767,7 +1771,6 @@ a.b {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 #app.full :is(header, nav),
-#app.full #wait,
 #app.full #vu > .note {
   display: none;
 }
@@ -2006,8 +2009,7 @@ a.b {
 <nav id="nav" aria-label="Screens"></nav><main id="view"></main></div>
 <div id="toast" role="status"></div><div id="tip" role="tooltip" hidden></div><dialog id="dlg"><h2 id="dt"></h2><p id="dp"></p><div class="row"><button class="b danger" id="dy"></button><button class="b" id="dn">Cancel</button></div></dialog>
 <script>
-const FS = 48000,
-  DEG = Math.PI / 180;
+const FS = 48000;
 const ROLES = { tw: 'Tweeter', mid: 'Midrange', wf: 'Woofer', rear: 'Rear fill', sub: 'Subwoofer', none: 'Unused' };
 const XT = {
   LR_2: 'LR 12',
@@ -3216,8 +3218,10 @@ function rx(u) {
         r = 1;
       }
       if (!volF) {
+        if (cur !== -u[6] / 2) volC = Date.now();
         cur = -u[6] / 2;
-        if (volT === null || volT === cur) {
+        // Standing still for a second and not where this page sent it: another page sent it somewhere else
+        if (volT === null || volT === cur || Date.now() - volC > 1000) {
           S.vol = cur;
           volT = null;
         }
@@ -3302,6 +3306,7 @@ function connect() {
 }
 function again() {
   clearTimeout(rt);
+  if (asleep) return;
   rt = setTimeout(connect, wait);
   if (ON) wait = Math.min(10000, wait * 1.5);
   head();
@@ -3330,12 +3335,13 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(nap);
   if (document.hidden)
     nap = setTimeout(() => {
-      if (ws) sleep();
+      if (ws || rt || lost) sleep(); // also between two tries: it would come back with nobody looking
     }, 30000);
   else wake();
 });
 function sleep() {
   asleep = true;
+  clearTimeout(rt);
   closed(ws);
 }
 function wake() {
@@ -3352,6 +3358,7 @@ let used_ = Date.now(),
   waking = false;
 let nap = 0;
 function open_(url) {
+  if (asleep) return;
   if (ws) {
     const o = ws;
     ws = null;
@@ -3871,6 +3878,7 @@ function got(w, by, qt, bg) {
       if (/^Output\d+$/.test(o.name)) o.name = typed.outs[i].name;
     });
   S.cfg[S.p] = c;
+  if (c.outs.some(o => o.comp.on)) S.comp = true; // never one working out of sight
   fla = mine ? rb.fl : frames(c);
   if (!qt) {
     const L = lisB && S.lis && S.lis[0] === S.p ? S.lis : null;
@@ -4339,8 +4347,10 @@ function sendAll() {
 }
 // Volume. The page tells the bridge from where to where (F8, from, to), and the bridge goes up in small steps. If the volume is not where the page
 // thinks, the knob has just moved it: nothing is done, and the answer (F8, 0, volume) puts the page right. volT: where it is going, volF: answers to come
+// volC: when it last moved
 let volT = null,
-  volF = 0;
+  volF = 0,
+  volC = 0;
 const half = v => Math.round(-2 * v);
 function setVol(v) {
   const from = S.vol;
@@ -4356,6 +4366,7 @@ function setVol(v) {
 function volume(u) {
   const v = u[2] === 255 ? cur : -u[2] / 2;
   if (volF) volF--;
+  volC = Date.now();
   if (u[1]) {
     if (!volF) S.vol = volT = v; // the bridge may have a limit of its own
   } else {
@@ -4506,11 +4517,13 @@ function change(k, fn) {
 }
 // The same, asking first if it leaves a tweeter with less protection
 function guarded(k, fn, yes, then) {
-  const t = clone(C());
+  const t = clone(C()),
+    p = S.p;
   fn(t);
   const w = worse(C(), t),
     go = () => {
-      change(k, () => (S.cfg[S.p] = t));
+      if (S.p !== p) return;
+      change(k, fn); // on what is there now: another page may have changed something while this one was asking
       then?.();
     };
   w ? ask('Tweeter unprotected', guardMsg(w), yes, go) : go();
@@ -4537,24 +4550,25 @@ function back(now, from, to) {
 function hist(A, B) {
   const x = A[A.length - 1];
   if (!x) return;
-  const c = x[0] === S.p ? back(C(), JSON.parse(x[2]), JSON.parse(x[1])) : JSON.parse(x[1]),
+  const was = () => back(C(), JSON.parse(x[2]), JSON.parse(x[1])),
     go = () => {
+      if (S.p !== x[0]) return; // the preset changed while this was asking, and the steps of the other one are gone
+      const c = was();
       A.pop();
       B.push([x[0], x[2], x[1]]);
-      S.p = x[0];
       S.cfg[S.p] = c;
       last = {};
       done(true);
       render();
     },
-    t = worse(C(), c);
+    t = worse(C(), was());
   t ? ask('Tweeter unprotected', guardMsg(t), 'Undo anyway', go) : go();
 }
 // Controls
 const pid = p => 'c-' + p.replace(/\W/g, '-');
 // Controls
 const num = (p, l, st, un = '', d = 1, sc = 1) => `<div class="f"><label for="${pid(p)}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
-const stp = (p, l, st, un = '', d = 1, sc = 1) =>
+const stp = (p, name, st, un = '', d = 1, sc = 1, l = esc(name)) =>
   `<div class="num"><button data-a="step" data-k="${p}" data-d="${-st}" data-c="${sc}" aria-label="Decrease ${l}">−</button><span><input id="${pid(p)}" type="number" inputmode="decimal" step="any" data-p="${p}" data-c="${sc}" value="${+(get(C(), p) * sc).toFixed(d)}" aria-label="${l}">${un ? `<small>${un}</small>` : ''}</span><button data-a="step" data-k="${p}" data-d="${st}" data-c="${sc}" aria-label="Increase ${l}">+</button></div>`;
 const swt = (on, l, a) => `<button class="sw" role="switch" aria-checked="${!!on}" ${a}><i></i>${l}</button>`;
 const tog = (p, l, neg) => swt(neg ? !get(C(), p) : get(C(), p), l, `data-a="tog" data-k="${p}"`);
@@ -4871,7 +4885,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
                   : 'Last Dirac session: ' + sesT(s) + (s.d ? '. ' + esc(s.d) : '') + '.';
     const miss =
       !M && (s || !L)
-        ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p><label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label></div>`
+        ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p>${lost ? '' : '<label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label>'}</div>`
         : '';
     return `<div class="row sp"><h1>Dirac</h1>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div><p class="note">${st}</p>${dmE ? `<p class="wrn" role="status">${esc(dmE)}</p>` : ''}${L && !ro ? '<div class="row"><button class="b" data-a="md">Measure with Dirac Live</button></div>' : ''}${miss}
 ${D.length ? `<div class="leg">${M ? `<span>${ln(1.5)}Measured</span>` : ''}${F ? `<span>${ln(2, 1)}Dirac filter</span>` : ''}${M && F ? `<span>${ln(4)}Expected result</span>` : ''}</div><div class="dgr">${D.map(d => `<section style="--c:${dcol(d)}"><div class="row sp"><h2>${esc(who(d))}</h2><span class="note">Dirac ${d + 1}</span></div><svg class="ch" id="dc${d}" role="img" aria-label="${esc(who(d))}: ${[M?.c[d] ? 'measured' : '', F?.v[d] ? 'Dirac filter' : '', M?.c[d] && F?.v[d] ? 'expected result' : ''].filter(Boolean).join(', ')}"></svg>${F?.g[d] != null ? `<p class="note">Level ${F.g[d] > 0 ? '+' : ''}${nf(F.g[d])} dB and delay ${nf(F.d[d] / 48, 2)} ms, set by the calibration.</p>` : ''}</section>`).join('')}</div>` : ''}
@@ -5092,7 +5106,6 @@ const used = (o, j) => {
     const i = C().mx[d].findIndex(x => x.on);
     return i < 0 ? 'var(--dim)' : col(C().outs[i].role);
   };
-// Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
 // The knob of Meters: where the finger has it or, let go, where the volume is going. The DSP takes a moment to get there
 function knob() {
   if (!$('#vuk')) return;
@@ -5100,6 +5113,9 @@ function knob() {
   $('#vuv').textContent = kn?.go ? nf(Math.round(v * 2) / 2) + ' dB' : blind() || S.mute ? $('#hv').textContent : nf(v) + ' dB';
   $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
 }
+// The knob in the car goes lower than the bars here. Then the bar starts at where it is, so that touching it, or "−", never makes it louder
+const low = (r, v, a) => (r.min = Math.min(a, v));
+// Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
 function head() {
   const sv = $('#svr');
   if (sv) sv.hidden = !uns;
@@ -5165,6 +5181,7 @@ function head() {
   $('#app').classList.toggle('full', vuf && S.tab === 'meters');
   if ($('#vuv')) {
     knob();
+    low($('#vol'), S.vol, -60);
     $('#vol').value = S.vol;
     $('#vu').classList.toggle('dark', S.mute || (lost && !live()));
   }
@@ -5172,13 +5189,15 @@ function head() {
   if (b) {
     b.innerHTML = blind() ? '–' : S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
-    const r = $('#vol');
+    const r = $('#vol'),
+      a = low(r, S.vol, -60);
     if (bar?.id !== 'vol') r.value = S.vol;
-    r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
+    r.style.setProperty('--p', clamp(((S.vol - a) / (S.cap - a)) * 100, 0, 100) + '%');
     $('#sv').textContent = blind() ? '–' : (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
-    const s = $('#sub');
+    const s = $('#sub'),
+      z = low(s, S.sub, -24);
     if (bar?.id !== 'sub') s.value = S.sub;
-    s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
+    s.style.setProperty('--p', clamp(((S.sub - z) / (12 - z)) * 100, 0, 100) + '%');
   }
 }
 // The back button of the browser goes back one screen of the app, and only then leaves it. On Tune, one speaker is a screen of its own
@@ -5221,6 +5240,7 @@ function render() {
   const ff = $('#ff');
   m.innerHTML = V[S.tab]();
   if (ff && $('#ff')?.dataset.v === ff.dataset.v) $('#ff').replaceWith(ff); // the file and the passwords stay
+  if (tfK && $('#tf') && !$('#to') === !tfK.querySelector('#to')) $('#tf').replaceWith(tfK);
   m.dataset.of = S.p;
   m.scrollTop = t;
   if (f) $(f)?.focus({ preventScroll: true });
@@ -5494,6 +5514,8 @@ function draw() {
 // Setup, Online access. The settings live in the bridge, which tells every local page how it is going (FB + JSON). The password goes there once and never comes back
 let tn = null,
   tnE = '',
+  tfK = null, // the form of the online access with something typed in it: it stays until the bridge takes it
+  tfS = false, // sent, no answer yet
   tnO = false,
   fw = null, // the ESP32: version, network, local address. dsp_lab.py has none
   fwW = '', // the form that is open: wifi or file
@@ -5536,6 +5558,8 @@ function tunned(u) {
   if (!('on' in m)) return m.fw && S.tab === 'setup' ? softR() : 0;
   tn = m;
   tnE = m.err || '';
+  if (tfS && !tnE) tfK = null;
+  tfS = false;
   if (tnE)
     toast(
       {
@@ -5684,8 +5708,10 @@ document.addEventListener('submit', e => {
     pw = $('#tp').value.trim().normalize('NFC');
   const old = ($('#to')?.value || '').trim().normalize('NFC');
   document.activeElement?.blur();
+  tfS = true;
   tunTx({ on: true, url: u, pw, old });
 });
+document.addEventListener('input', e => (tfK = e.target.closest?.('#tf') || tfK));
 const resized = new ResizeObserver(() => S && draw());
 resized.observe($('#view'));
 // Simulated meters: mean energy per channel with pink noise
@@ -5769,9 +5795,9 @@ setInterval(() => {
   if (document.hidden) return;
   // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish.
   // What is not saved yet is saved first
+  // Watching the needles is using the page, for half an hour
   const wat = S.tab === 'meters' && Date.now() - used_ < 1800000;
   if (S.nap && !wat && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
-  // Watching the needles is using the page, for half an hour
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
@@ -5933,7 +5959,7 @@ const A = {
     render();
   },
   sub(d) {
-    S.sub = clamp(S.sub + +d.d, -24, 12);
+    S.sub = clamp(S.sub + +d.d, Math.min(-24, S.sub), 12);
     sv();
     save();
     head();
@@ -6023,6 +6049,7 @@ const A = {
   },
   mute() {
     S.mute = !S.mute;
+    if (S.mute) hush = false; // muted by hand: the end of the reading does not bring the sound back
     tx(fr(0x17, +S.mute));
     save();
     head();
@@ -6186,10 +6213,11 @@ const A = {
     S.comp = !S.comp;
     if (!S.comp) {
       if (S.sect === 'comp') S.sect = 'eq';
-      const n = S.cfg.some(c => c.outs.some(o => o.comp.on));
-      S.cfg.forEach((c, i) => i !== S.p && c.outs.forEach(o => (o.comp.on = false)));
+      // Connected, only the preset in use can be written. One that has a compressor on shows them again
+      const n = (live() ? [C()] : S.cfg).some(c => c.outs.some(o => o.comp.on));
+      if (!live()) S.cfg.forEach((c, i) => i !== S.p && c.outs.forEach(o => (o.comp.on = false)));
       if (C().outs.some(o => o.comp.on)) change('comp', c => c.outs.forEach(o => (o.comp.on = false)));
-      if (n) toast('All compressors turned off.');
+      if (n) toast(live() ? 'Compressors of this preset turned off.' : 'All compressors turned off.');
     }
     save();
     render();
@@ -6227,6 +6255,7 @@ const A = {
     a.href = URL.createObjectURL(new Blob([data], { type: 'text/xml' }));
     a.download = filename;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
   async copyx() {
     try {
@@ -6329,7 +6358,7 @@ document.addEventListener('change', e => {
   const nv = parseFloat(t.value);
   if (/^(cap|hold|nap|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
   if (t.id === 'cap') {
-    S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
+    S.cap = clamp(Math.floor(-Math.abs(nv) * 2) / 2, -40, 0); // 12 can only mean -12, and the DSP goes in steps of half a dB
     if (S.vol > S.cap) setVol(S.cap);
     setS();
     render();
@@ -6482,7 +6511,7 @@ document.addEventListener('click', e => {
 let dr = null;
 document.addEventListener('pointerdown', e => {
   const n = e.target.closest?.('#ec [data-n],#ec [data-x]');
-  if (!n) return;
+  if (!n || (dr && !e.isPrimary)) return; // one finger at a time
   if (stop()) return e.preventDefault();
   const x = n.dataset.x,
     o = C().outs[S.ch];
@@ -6494,11 +6523,11 @@ document.addEventListener('pointerdown', e => {
   const b = x ? o[x] : o.peq[S.band],
     // the lowest a tweeter that follows this drag may go without being asked: the limit in Setup, or where it is if somebody accepted less
     tw = x === 'hp' ? [S.ch, o.lx].filter(i => i >= 0 && roleOf(C(), i) === 'tw').map(i => Math.min(S.guard, C().outs[i].hp.f)) : [];
-  dr = { x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
+  dr = { ptr: e.pointerId, x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
   if (!x) render();
 });
 document.addEventListener('pointermove', e => {
-  if (!dr) return;
+  if (dr?.ptr !== e.pointerId) return;
   const dx = e.clientX - dr.X,
     dy = e.clientY - dr.Y;
   if (!dr.go) {
@@ -6531,8 +6560,8 @@ document.addEventListener('pointermove', e => {
   }
 });
 for (const x of ['pointerup', 'pointercancel'])
-  document.addEventListener(x, () => {
-    if (dr) {
+  document.addEventListener(x, e => {
+    if (dr?.ptr === e.pointerId) {
       if (dr.go) drt = Date.now();
       dr = null;
       last = {};
@@ -6540,7 +6569,7 @@ for (const x of ['pointerup', 'pointercancel'])
     }
   });
 // The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
-// changes nothing, so the volume cannot go to the end of the bar by accident
+// changes nothing, so the volume cannot go to the end of the bar by accident. ptr: the finger that has it, because another one may touch the screen
 let bar = null;
 // The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
 // near: too close to the middle, where a small movement would be a big turn
@@ -6554,14 +6583,14 @@ document.addEventListener('pointerdown', e => {
   if (kn || !e.target.closest?.('#vuk') || e.button || stop()) return;
   e.preventDefault();
   const k = kang(e);
-  kn = { a: k.near ? null : k.a, v: S.vol, id: e.pointerId, go: false };
+  kn = { a: k.near ? null : k.a, v: S.vol, lo: Math.min(-60, S.vol), id: e.pointerId, go: false };
 });
 document.addEventListener('pointermove', e => {
   if (!kn || e.pointerId !== kn.id || !$('#vuk')) return;
   const k = kang(e);
   if (k.near) return (kn.a = null);
   if (kn.a !== null) {
-    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
+    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, kn.lo, S.cap);
     kn.go = true;
     knob();
   }
@@ -6582,11 +6611,11 @@ for (const x of ['pointerup', 'pointercancel'])
   });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
-  if (!b || e.button) return;
+  if (!b || e.button || (bar && !e.isPrimary)) return;
   const r = b.querySelector('input'),
     w = b.getBoundingClientRect();
   if (stop(true)) return;
-  bar = { r, id: r.id, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
+  bar = { r, id: r.id, ptr: e.pointerId, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
   if (bar.go) {
     e.preventDefault();
     r.focus({ preventScroll: true });
@@ -6602,7 +6631,7 @@ function slide(e) {
   bar.r.dispatchEvent(new Event('input', { bubbles: true }));
 }
 document.addEventListener('pointermove', e => {
-  if (!bar) return;
+  if (bar?.ptr !== e.pointerId) return;
   if (!bar.go) {
     if (Math.abs(e.clientX - bar.X) < 8) return;
     bar.go = true;
@@ -6610,7 +6639,7 @@ document.addEventListener('pointermove', e => {
   }
   slide(e);
 });
-for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (bar = null));
+for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, e => bar?.ptr === e.pointerId && (bar = null));
 document.addEventListener(
   'wheel',
   e => {
@@ -6772,13 +6801,15 @@ const TI = {
       ? dev
         ? uns
           ? 'Connected. The last changes play already and are saved in the DSP a few seconds after you stop. Tap to save them now.'
-          : 'Connected. The preset shown was read from the DSP, and every change is sent as you make it.'
+          : 'Connected. The preset shown was read from the DSP' + (ro ? '. This bench only reads: nothing can be changed.' : ', and every change is sent as you make it.')
         : gl
           ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. Tap to send this preset instead, which replaces what the DSP has.'
           : 'Reading the preset from the DSP.'
-      : lost
-        ? 'The app is not reaching the DSP, and keeps trying. Until then nothing can be changed. Tap to open the connection settings.'
-        : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
+      : asleep
+        ? 'Paused, to leave the DSP free. Tap to connect again.'
+        : lost
+          ? 'The app is not reaching the DSP, and keeps trying. Until then nothing can be changed. Tap to open the connection settings.'
+          : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
   ps: () => 'The DSP keeps four presets. Choosing one loads that tuning in the DSP.',
   hv: () => 'Master volume. 0 dB is the loudest.',
   vol: () => `Master volume. Drag it, or use − and +. It rises gradually and stops at ${nf(S.cap)} dB, the limit set in Setup.`,
@@ -6849,7 +6880,7 @@ function tipFor(e) {
       ? 'Lets go of the DSP, which keeps playing with its current tuning.'
       : asleep
         ? 'Takes the DSP again.'
-        : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
+        : 'Connects to the ESP32, which talks to the DSP over USB. It reads the tuning the DSP has and shows it. Nothing is replaced.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';
   if (a === 'flag') return TF[k] || '';
@@ -6920,7 +6951,7 @@ function tipFor(e) {
       ? 'Band with custom coefficients. Tap to see them under More options.'
       : `${PT[y.t]} at ${hz(y.f)}${y.t === 'APF' ? '' : `, ${y.g > 0 ? '+' : ''}${nf(y.g)} dB`}, Q ${nf(y.q, 2)}${y.by ? ', turned off' : ''}. Tap to change it.`;
   }
-  if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
+  if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one${live() ? ', in the DSP, and changes to it' : ', in the app'}.`;
   if (a === 'rst') return 'How the DSP ships, but with every output muted: each input to the output with its number, no filters and no delays.';
   if (a === 'subch') return `${C().outs[d.i].name}: ${(S.hw.sub >> d.i) & 1 ? 'moves' : 'does not move'} with the subwoofer level. Tap to change.`;
   if (a === 'knob')

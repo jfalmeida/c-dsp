@@ -284,8 +284,10 @@ function rx(u) {
         r = 1;
       }
       if (!volF) {
+        if (cur !== -u[6] / 2) volC = Date.now();
         cur = -u[6] / 2;
-        if (volT === null || volT === cur) {
+        // Standing still for a second and not where this page sent it: another page sent it somewhere else
+        if (volT === null || volT === cur || Date.now() - volC > 1000) {
           S.vol = cur;
           volT = null;
         }
@@ -370,6 +372,7 @@ function connect() {
 }
 function again() {
   clearTimeout(rt);
+  if (asleep) return;
   rt = setTimeout(connect, wait);
   if (ON) wait = Math.min(10000, wait * 1.5);
   head();
@@ -398,12 +401,13 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(nap);
   if (document.hidden)
     nap = setTimeout(() => {
-      if (ws) sleep();
+      if (ws || rt || lost) sleep(); // also between two tries: it would come back with nobody looking
     }, 30000);
   else wake();
 });
 function sleep() {
   asleep = true;
+  clearTimeout(rt);
   closed(ws);
 }
 function wake() {
@@ -420,6 +424,7 @@ let used_ = Date.now(),
   waking = false;
 let nap = 0;
 function open_(url) {
+  if (asleep) return;
   if (ws) {
     const o = ws;
     ws = null;
@@ -939,6 +944,7 @@ function got(w, by, qt, bg) {
       if (/^Output\d+$/.test(o.name)) o.name = typed.outs[i].name;
     });
   S.cfg[S.p] = c;
+  if (c.outs.some(o => o.comp.on)) S.comp = true; // never one working out of sight
   fla = mine ? rb.fl : frames(c);
   if (!qt) {
     const L = lisB && S.lis && S.lis[0] === S.p ? S.lis : null;
@@ -1407,8 +1413,10 @@ function sendAll() {
 }
 // Volume. The page tells the bridge from where to where (F8, from, to), and the bridge goes up in small steps. If the volume is not where the page
 // thinks, the knob has just moved it: nothing is done, and the answer (F8, 0, volume) puts the page right. volT: where it is going, volF: answers to come
+// volC: when it last moved
 let volT = null,
-  volF = 0;
+  volF = 0,
+  volC = 0;
 const half = v => Math.round(-2 * v);
 function setVol(v) {
   const from = S.vol;
@@ -1424,6 +1432,7 @@ function setVol(v) {
 function volume(u) {
   const v = u[2] === 255 ? cur : -u[2] / 2;
   if (volF) volF--;
+  volC = Date.now();
   if (u[1]) {
     if (!volF) S.vol = volT = v; // the bridge may have a limit of its own
   } else {
@@ -1574,11 +1583,13 @@ function change(k, fn) {
 }
 // The same, asking first if it leaves a tweeter with less protection
 function guarded(k, fn, yes, then) {
-  const t = clone(C());
+  const t = clone(C()),
+    p = S.p;
   fn(t);
   const w = worse(C(), t),
     go = () => {
-      change(k, () => (S.cfg[S.p] = t));
+      if (S.p !== p) return;
+      change(k, fn); // on what is there now: another page may have changed something while this one was asking
       then?.();
     };
   w ? ask('Tweeter unprotected', guardMsg(w), yes, go) : go();
@@ -1605,17 +1616,18 @@ function back(now, from, to) {
 function hist(A, B) {
   const x = A[A.length - 1];
   if (!x) return;
-  const c = x[0] === S.p ? back(C(), JSON.parse(x[2]), JSON.parse(x[1])) : JSON.parse(x[1]),
+  const was = () => back(C(), JSON.parse(x[2]), JSON.parse(x[1])),
     go = () => {
+      if (S.p !== x[0]) return; // the preset changed while this was asking, and the steps of the other one are gone
+      const c = was();
       A.pop();
       B.push([x[0], x[2], x[1]]);
-      S.p = x[0];
       S.cfg[S.p] = c;
       last = {};
       done(true);
       render();
     },
-    t = worse(C(), c);
+    t = worse(C(), was());
   t ? ask('Tweeter unprotected', guardMsg(t), 'Undo anyway', go) : go();
 }
 // Controls

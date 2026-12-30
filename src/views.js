@@ -1,6 +1,6 @@
 // Controls
 const num = (p, l, st, un = '', d = 1, sc = 1) => `<div class="f"><label for="${pid(p)}">${l}</label>${stp(p, l, st, un, d, sc)}</div>`;
-const stp = (p, l, st, un = '', d = 1, sc = 1) =>
+const stp = (p, name, st, un = '', d = 1, sc = 1, l = esc(name)) =>
   `<div class="num"><button data-a="step" data-k="${p}" data-d="${-st}" data-c="${sc}" aria-label="Decrease ${l}">−</button><span><input id="${pid(p)}" type="number" inputmode="decimal" step="any" data-p="${p}" data-c="${sc}" value="${+(get(C(), p) * sc).toFixed(d)}" aria-label="${l}">${un ? `<small>${un}</small>` : ''}</span><button data-a="step" data-k="${p}" data-d="${st}" data-c="${sc}" aria-label="Increase ${l}">+</button></div>`;
 const swt = (on, l, a) => `<button class="sw" role="switch" aria-checked="${!!on}" ${a}><i></i>${l}</button>`;
 const tog = (p, l, neg) => swt(neg ? !get(C(), p) : get(C(), p), l, `data-a="tog" data-k="${p}"`);
@@ -317,7 +317,7 @@ ${T && S.dist ? '<p class="note">Measure from each speaker to the point between 
                   : 'Last Dirac session: ' + sesT(s) + (s.d ? '. ' + esc(s.d) : '') + '.';
     const miss =
       !M && (s || !L)
-        ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p><label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label></div>`
+        ? `<div class="mis"><p>${F ? 'Only the filter is drawn. ' : ''}What the microphone measured is not in the DSP. It is in the Dirac Live project, on the computer where you ran Dirac${L && prT ? ', and none was found for this preset' : ''}.</p>${lost ? '' : '<label class="b" for="fd">Open the Dirac project<input type="file" id="fd" accept=".liveproject"></label>'}</div>`
         : '';
     return `<div class="row sp"><h1>Dirac</h1>${swt(S.dirac, 'Dirac Live', 'data-a="dirac"')}</div><p class="note">${st}</p>${dmE ? `<p class="wrn" role="status">${esc(dmE)}</p>` : ''}${L && !ro ? '<div class="row"><button class="b" data-a="md">Measure with Dirac Live</button></div>' : ''}${miss}
 ${D.length ? `<div class="leg">${M ? `<span>${ln(1.5)}Measured</span>` : ''}${F ? `<span>${ln(2, 1)}Dirac filter</span>` : ''}${M && F ? `<span>${ln(4)}Expected result</span>` : ''}</div><div class="dgr">${D.map(d => `<section style="--c:${dcol(d)}"><div class="row sp"><h2>${esc(who(d))}</h2><span class="note">Dirac ${d + 1}</span></div><svg class="ch" id="dc${d}" role="img" aria-label="${esc(who(d))}: ${[M?.c[d] ? 'measured' : '', F?.v[d] ? 'Dirac filter' : '', M?.c[d] && F?.v[d] ? 'expected result' : ''].filter(Boolean).join(', ')}"></svg>${F?.g[d] != null ? `<p class="note">Level ${F.g[d] > 0 ? '+' : ''}${nf(F.g[d])} dB and delay ${nf(F.d[d] / 48, 2)} ms, set by the calibration.</p>` : ''}</section>`).join('')}</div>` : ''}
@@ -538,7 +538,6 @@ const used = (o, j) => {
     const i = C().mx[d].findIndex(x => x.on);
     return i < 0 ? 'var(--dim)' : col(C().outs[i].role);
   };
-// Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
 // The knob of Meters: where the finger has it or, let go, where the volume is going. The DSP takes a moment to get there
 function knob() {
   if (!$('#vuk')) return;
@@ -546,6 +545,9 @@ function knob() {
   $('#vuv').textContent = kn?.go ? nf(Math.round(v * 2) / 2) + ' dB' : blind() || S.mute ? $('#hv').textContent : nf(v) + ' dB';
   $('#vuk').style.setProperty('--a', (blind() ? -135 : -135 + 270 * clamp((v + 60) / 60, 0, 1)).toFixed(1) + 'deg');
 }
+// The knob in the car goes lower than the bars here. Then the bar starts at where it is, so that touching it, or "−", never makes it louder
+const low = (r, v, a) => (r.min = Math.min(a, v));
+// Runs several times a second while connected: it must not touch a list that has not changed, because that closes it if it is open
 function head() {
   const sv = $('#svr');
   if (sv) sv.hidden = !uns;
@@ -611,6 +613,7 @@ function head() {
   $('#app').classList.toggle('full', vuf && S.tab === 'meters');
   if ($('#vuv')) {
     knob();
+    low($('#vol'), S.vol, -60);
     $('#vol').value = S.vol;
     $('#vu').classList.toggle('dark', S.mute || (lost && !live()));
   }
@@ -618,13 +621,15 @@ function head() {
   if (b) {
     b.innerHTML = blind() ? '–' : S.mute ? 'Muted' : nf(v) + '<small>dB</small>';
     b.className = 'big' + (S.mute ? ' off' : '');
-    const r = $('#vol');
+    const r = $('#vol'),
+      a = low(r, S.vol, -60);
     if (bar?.id !== 'vol') r.value = S.vol;
-    r.style.setProperty('--p', clamp(((S.vol + 60) / (S.cap + 60)) * 100, 0, 100) + '%');
+    r.style.setProperty('--p', clamp(((S.vol - a) / (S.cap - a)) * 100, 0, 100) + '%');
     $('#sv').textContent = blind() ? '–' : (S.sub > 0 ? '+' : '') + nf(S.sub) + ' dB';
-    const s = $('#sub');
+    const s = $('#sub'),
+      z = low(s, S.sub, -24);
     if (bar?.id !== 'sub') s.value = S.sub;
-    s.style.setProperty('--p', clamp(((S.sub + 24) / 36) * 100, 0, 100) + '%');
+    s.style.setProperty('--p', clamp(((S.sub - z) / (12 - z)) * 100, 0, 100) + '%');
   }
 }
 // The back button of the browser goes back one screen of the app, and only then leaves it. On Tune, one speaker is a screen of its own
@@ -667,6 +672,7 @@ function render() {
   const ff = $('#ff');
   m.innerHTML = V[S.tab]();
   if (ff && $('#ff')?.dataset.v === ff.dataset.v) $('#ff').replaceWith(ff); // the file and the passwords stay
+  if (tfK && $('#tf') && !$('#to') === !tfK.querySelector('#to')) $('#tf').replaceWith(tfK);
   m.dataset.of = S.p;
   m.scrollTop = t;
   if (f) $(f)?.focus({ preventScroll: true });

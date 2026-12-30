@@ -1,5 +1,4 @@
-const FS = 48000,
-  DEG = Math.PI / 180;
+const FS = 48000;
 const ROLES = { tw: 'Tweeter', mid: 'Midrange', wf: 'Woofer', rear: 'Rear fill', sub: 'Subwoofer', none: 'Unused' };
 const XT = {
   LR_2: 'LR 12',

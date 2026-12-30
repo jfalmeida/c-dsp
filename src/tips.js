@@ -78,13 +78,15 @@ const TI = {
       ? dev
         ? uns
           ? 'Connected. The last changes play already and are saved in the DSP a few seconds after you stop. Tap to save them now.'
-          : 'Connected. The preset shown was read from the DSP, and every change is sent as you make it.'
+          : 'Connected. The preset shown was read from the DSP' + (ro ? '. This bench only reads: nothing can be changed.' : ', and every change is sent as you make it.')
         : gl
           ? 'Connected, but the preset could not be read from the DSP. The app keeps trying. Tap to send this preset instead, which replaces what the DSP has.'
           : 'Reading the preset from the DSP.'
-      : lost
-        ? 'The app is not reaching the DSP, and keeps trying. Until then nothing can be changed. Tap to open the connection settings.'
-        : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
+      : asleep
+        ? 'Paused, to leave the DSP free. Tap to connect again.'
+        : lost
+          ? 'The app is not reaching the DSP, and keeps trying. Until then nothing can be changed. Tap to open the connection settings.'
+          : 'Simulation: nothing is sent to the DSP. Tap to open the connection settings.',
   ps: () => 'The DSP keeps four presets. Choosing one loads that tuning in the DSP.',
   hv: () => 'Master volume. 0 dB is the loudest.',
   vol: () => `Master volume. Drag it, or use − and +. It rises gradually and stops at ${nf(S.cap)} dB, the limit set in Setup.`,
@@ -155,7 +157,7 @@ function tipFor(e) {
       ? 'Lets go of the DSP, which keeps playing with its current tuning.'
       : asleep
         ? 'Takes the DSP again.'
-        : 'Connects to the ESP32, which talks to the DSP over USB. If the DSP already has this tuning you are live at once; if not, it asks before sending.';
+        : 'Connects to the ESP32, which talks to the DSP over USB. It reads the tuning the DSP has and shows it. Nothing is replaced.';
   if (a === 'ch') return spkTip(+d.i) + (e.matches('.spk,.ext button,.nm') ? ' Tap to tune it.' : ' Opens its tuning.');
   if (a === 'go') return TG[k]?.[d.v] || '';
   if (a === 'flag') return TF[k] || '';
@@ -226,7 +228,7 @@ function tipFor(e) {
       ? 'Band with custom coefficients. Tap to see them under More options.'
       : `${PT[y.t]} at ${hz(y.f)}${y.t === 'APF' ? '' : `, ${y.g > 0 ? '+' : ''}${nf(y.g)} dB`}, Q ${nf(y.q, 2)}${y.by ? ', turned off' : ''}. Tap to change it.`;
   }
-  if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one, in the app.`;
+  if (a === 'cp') return `Replaces preset ${+d.i + 1} with a copy of this one${live() ? ', in the DSP, and changes to it' : ', in the app'}.`;
   if (a === 'rst') return 'How the DSP ships, but with every output muted: each input to the output with its number, no filters and no delays.';
   if (a === 'subch') return `${C().outs[d.i].name}: ${(S.hw.sub >> d.i) & 1 ? 'moves' : 'does not move'} with the subwoofer level. Tap to change.`;
   if (a === 'knob')

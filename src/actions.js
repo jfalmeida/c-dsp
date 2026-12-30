@@ -81,9 +81,9 @@ setInterval(() => {
   if (document.hidden) return;
   // Left alone: let go of the DSP. Not while listening to a solo or without EQ, because that ends when the page leaves, nor with work to finish.
   // What is not saved yet is saved first
+  // Watching the needles is using the page, for half an hour
   const wat = S.tab === 'meters' && Date.now() - used_ < 1800000;
   if (S.nap && !wat && live() && Date.now() - used_ > S.nap * 1000 && !so.size && !nq.size && !pl && !pend && !q.length && !fly.some(x => !x.poll) && !$('#dlg')?.open) return uns ? commit() : sleep();
-  // Watching the needles is using the page, for half an hour
   const E = document.querySelectorAll('[data-m],[data-g]'),
     cm = $('#cmv');
   // Left alone for a while: through the server, once a second is enough
@@ -245,7 +245,7 @@ const A = {
     render();
   },
   sub(d) {
-    S.sub = clamp(S.sub + +d.d, -24, 12);
+    S.sub = clamp(S.sub + +d.d, Math.min(-24, S.sub), 12);
     sv();
     save();
     head();
@@ -335,6 +335,7 @@ const A = {
   },
   mute() {
     S.mute = !S.mute;
+    if (S.mute) hush = false; // muted by hand: the end of the reading does not bring the sound back
     tx(fr(0x17, +S.mute));
     save();
     head();
@@ -498,10 +499,11 @@ const A = {
     S.comp = !S.comp;
     if (!S.comp) {
       if (S.sect === 'comp') S.sect = 'eq';
-      const n = S.cfg.some(c => c.outs.some(o => o.comp.on));
-      S.cfg.forEach((c, i) => i !== S.p && c.outs.forEach(o => (o.comp.on = false)));
+      // Connected, only the preset in use can be written. One that has a compressor on shows them again
+      const n = (live() ? [C()] : S.cfg).some(c => c.outs.some(o => o.comp.on));
+      if (!live()) S.cfg.forEach((c, i) => i !== S.p && c.outs.forEach(o => (o.comp.on = false)));
       if (C().outs.some(o => o.comp.on)) change('comp', c => c.outs.forEach(o => (o.comp.on = false)));
-      if (n) toast('All compressors turned off.');
+      if (n) toast(live() ? 'Compressors of this preset turned off.' : 'All compressors turned off.');
     }
     save();
     render();
@@ -539,6 +541,7 @@ const A = {
     a.href = URL.createObjectURL(new Blob([data], { type: 'text/xml' }));
     a.download = filename;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
   async copyx() {
     try {
@@ -641,7 +644,7 @@ document.addEventListener('change', e => {
   const nv = parseFloat(t.value);
   if (/^(cap|hold|nap|guard)$/.test(t.id) && isNaN(nv)) return later(); // nothing typed: the old limit stays
   if (t.id === 'cap') {
-    S.cap = clamp(-Math.abs(nv), -40, 0); // 12 can only mean -12
+    S.cap = clamp(Math.floor(-Math.abs(nv) * 2) / 2, -40, 0); // 12 can only mean -12, and the DSP goes in steps of half a dB
     if (S.vol > S.cap) setVol(S.cap);
     setS();
     render();
@@ -794,7 +797,7 @@ document.addEventListener('click', e => {
 let dr = null;
 document.addEventListener('pointerdown', e => {
   const n = e.target.closest?.('#ec [data-n],#ec [data-x]');
-  if (!n) return;
+  if (!n || (dr && !e.isPrimary)) return; // one finger at a time
   if (stop()) return e.preventDefault();
   const x = n.dataset.x,
     o = C().outs[S.ch];
@@ -806,11 +809,11 @@ document.addEventListener('pointerdown', e => {
   const b = x ? o[x] : o.peq[S.band],
     // the lowest a tweeter that follows this drag may go without being asked: the limit in Setup, or where it is if somebody accepted less
     tw = x === 'hp' ? [S.ch, o.lx].filter(i => i >= 0 && roleOf(C(), i) === 'tw').map(i => Math.min(S.guard, C().outs[i].hp.f)) : [];
-  dr = { x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
+  dr = { ptr: e.pointerId, x, X: e.clientX, Y: e.clientY, f: b.f, g: b.g, min: Math.max(20, ...tw), go: false };
   if (!x) render();
 });
 document.addEventListener('pointermove', e => {
-  if (!dr) return;
+  if (dr?.ptr !== e.pointerId) return;
   const dx = e.clientX - dr.X,
     dy = e.clientY - dr.Y;
   if (!dr.go) {
@@ -843,8 +846,8 @@ document.addEventListener('pointermove', e => {
   }
 });
 for (const x of ['pointerup', 'pointercancel'])
-  document.addEventListener(x, () => {
-    if (dr) {
+  document.addEventListener(x, e => {
+    if (dr?.ptr === e.pointerId) {
       if (dr.go) drt = Date.now();
       dr = null;
       last = {};
@@ -852,7 +855,7 @@ for (const x of ['pointerup', 'pointercancel'])
     }
   });
 // The volume and subwoofer bars. A mouse goes to where it clicks. A finger moves the level by what it slides sideways: a touch or a swipe to scroll
-// changes nothing, so the volume cannot go to the end of the bar by accident
+// changes nothing, so the volume cannot go to the end of the bar by accident. ptr: the finger that has it, because another one may touch the screen
 let bar = null;
 // The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
 // near: too close to the middle, where a small movement would be a big turn
@@ -866,14 +869,14 @@ document.addEventListener('pointerdown', e => {
   if (kn || !e.target.closest?.('#vuk') || e.button || stop()) return;
   e.preventDefault();
   const k = kang(e);
-  kn = { a: k.near ? null : k.a, v: S.vol, id: e.pointerId, go: false };
+  kn = { a: k.near ? null : k.a, v: S.vol, lo: Math.min(-60, S.vol), id: e.pointerId, go: false };
 });
 document.addEventListener('pointermove', e => {
   if (!kn || e.pointerId !== kn.id || !$('#vuk')) return;
   const k = kang(e);
   if (k.near) return (kn.a = null);
   if (kn.a !== null) {
-    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, -60, S.cap);
+    kn.v = clamp(kn.v + ((((k.a - kn.a + 540) % 360) - 180) * 60) / 270, kn.lo, S.cap);
     kn.go = true;
     knob();
   }
@@ -894,11 +897,11 @@ for (const x of ['pointerup', 'pointercancel'])
   });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
-  if (!b || e.button) return;
+  if (!b || e.button || (bar && !e.isPrimary)) return;
   const r = b.querySelector('input'),
     w = b.getBoundingClientRect();
   if (stop(true)) return;
-  bar = { r, id: r.id, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
+  bar = { r, id: r.id, ptr: e.pointerId, X: e.clientX, l: w.left, w: w.width, v: +r.value, a: +r.min, b: +r.max, go: e.pointerType === 'mouse' };
   if (bar.go) {
     e.preventDefault();
     r.focus({ preventScroll: true });
@@ -914,7 +917,7 @@ function slide(e) {
   bar.r.dispatchEvent(new Event('input', { bubbles: true }));
 }
 document.addEventListener('pointermove', e => {
-  if (!bar) return;
+  if (bar?.ptr !== e.pointerId) return;
   if (!bar.go) {
     if (Math.abs(e.clientX - bar.X) < 8) return;
     bar.go = true;
@@ -922,7 +925,7 @@ document.addEventListener('pointermove', e => {
   }
   slide(e);
 });
-for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, () => (bar = null));
+for (const x of ['pointerup', 'pointercancel']) document.addEventListener(x, e => bar?.ptr === e.pointerId && (bar = null));
 document.addEventListener(
   'wheel',
   e => {
