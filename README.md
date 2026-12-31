@@ -6,15 +6,16 @@ This is a personal project. It is not made or supported by miniDSP.
 
 ## Status
 
-30 December 2026:
+31 December 2026:
 
 | Part | Tried on the real thing | Still to be tried |
 |---|---|---|
-| The app and `dsp_lab.py` on a Mac, with a real C-DSP (firmware 2.11, on the bench, no amplifiers) | Reading the four presets, changing preset, volume, mute, playing without saving, saving. A whole tuning sent and saved in about 9 s, equal when read back, and still there after a power cut | With amplifiers and in the car |
+| The app and `dsp_lab.py` on a Mac, with a real C-DSP (firmware 2.11, on the bench, no amplifiers) | Reading the four presets, changing preset, volume, mute, playing without saving, saving. A whole tuning sent and saved in about 9 s, equal when read back, and still there after a power cut. The sound of the 12 outputs, measured: gain, polarity, delay, EQ, all-pass and crossovers do what the app shows (within 0.2 dB) | With amplifiers and in the car. The input filters and the compressor were not measured |
 | Dirac Live through `dirac/`, with the USB carried over TCP inside one Mac | It connects and exports (7 channels in about 2 s), also from the button in the app. The app reads and draws the filters it left | Over Wi-Fi |
 | Online access on Cloudflare | The app on a phone, with the real DSP on the Mac | In the car |
-| The firmware of the ESP32-S3 (`esp32/`) | On a board: it starts, joins the network, serves the app, reads the DSP, is updated over Wi-Fi and is reached through the server | Version 0.3.2, long use, Dirac mode |
-| The board for the car | Nothing: it is a plan | All of it |
+| The firmware of the ESP32-S3 (`esp32/`), version 0.3.2 | On its board: it starts, joins the network and finds it again, serves the app, reads and writes the DSP, is updated over Wi-Fi and is reached through the server. One hour without a restart | Days of use, Dirac mode |
+| The board for the car (`board/`) | Built, and it feeds the DSP and the ESP32 from 12 V on the bench | 15.5 V, and the car |
+| Its box (`board/`) | Nothing: it is drawn, not printed | All of it |
 
 The protocol comes from reading the official plugin (v1.14) and the firmware of the DSP, and was then checked on the real one.
 
@@ -34,9 +35,9 @@ The protocol comes from reading the official plugin (v1.14) and the firmware of 
 | `server/`, `wrangler.jsonc` | The server for online access: a Cloudflare Worker that joins the pages and the car. |
 | `dirac/` | Dirac Live without the DSP on its own USB port: carries the USB of the official Dirac program over TCP. For a Mac. |
 | `esp32/` | The firmware of the ESP32-S3. How to build it, install it, set it up and follow its log is in `esp32/README.md`. |
+| `board/` | The board for the car, hole by hole, and the box to print (STL). |
 | `tests/` | The scripts used to check the app against the fake DSP. How to run them is in `tests/README.md`. |
 | `docs/usb-protocol.md` | Protocol notes: USB frames, addresses, reading a preset back, what the ESP32 must do. |
-| `docs/esp32-board.pdf` | The board for the car, hole by hole: parts, wires, and a page to print at real size. |
 | `docs/online-access.md` | Online access: how it works, how to set it up, the messages, what is safe. |
 | `docs/firmware-notes.md` | What the main board firmware does, command by command, the filters Dirac Live leaves in the DSP, and how Dirac Live reaches it over the network. |
 
@@ -56,15 +57,7 @@ The fake DSP starts from `factory.xml`, if that file is beside `dsp_lab.py`: a c
 
 ## The board for the car
 
-Where each part and each wire goes, on a 71 x 94 mm perfboard (30 x 25 holes): a 12 V converter for the DSP, an isolated 5 V converter for the ESP32-S3, and a USB-C socket for the cable to the DSP. **This is a plan: it has not been built or measured yet.** To print it at real size: [docs/esp32-board.pdf](docs/esp32-board.pdf).
-
-![The parts, seen from above](docs/esp32-board-parts.png)
-
-![The wires, seen from below](docs/esp32-board-wires.png)
-
-- The DSP only sees a USB cable that carries 5 V, and the USB port of these ESP32 boards does not give them. Nor does the 5V pin of the one measured, with a computer on its COM port: that pin is only an input. So the DSP hangs from its own socket: GPIO19 is D-, GPIO20 is D+, and the 5 V come from the converter through a resettable fuse. Never 5 V on a GPIO.
-- The ground of the car and the ground of the 5 V are never joined on the board.
-- That socket always has 5 V. Only the DSP goes there, never a computer or a charger.
+A perfboard with a 12 V converter for the DSP, an isolated 5 V converter for the ESP32-S3 and a USB-C socket for the cable to the DSP, and a box for it. The drawings, what was built differently, the rules for the 5 V and the STL files are in [board/README.md](board/README.md).
 
 ## How the app talks to the DSP
 

@@ -2,10 +2,10 @@
 
 An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
-**State, 30 December 2026: runs on a real board, with the DSP. Version 0.3.2 was only tested on a computer.**
+**State, 31 December 2026: version 0.3.2 runs on a real board, with the DSP.**
 
-- Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi, reading the DSP, an update over Wi-Fi, the online access.
-- Still to be tried on a board: long use, Dirac mode, the reset with the button.
+- Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi, reading and writing the DSP, one hour without a restart, the hotspot gone for five minutes and back, an update over Wi-Fi, the online access.
+- Still to be tried on a board: days of use, Dirac mode, the reset with the button.
 - All of that was tested on a computer (the same app, the simulated DSP), and part of it in the emulator of the ESP32-S3.
 
 ## Cables
@@ -13,7 +13,7 @@ An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the U
 - The port **COM** or **UART** goes to a computer for the first install.
 - The DSP does not go to the port marked **USB**: the DSP needs 5 V on the cable, and that port does not give them. It goes to a socket of its own, wired to GPIO19 (D-), GPIO20 (D+), 5 V and ground. Leave the port marked **USB** empty.
 - The 5 V have to come from outside, to the 5V pin and to that socket. On the board measured, the 5V pin gives 0.27 V with a computer on **COM**: it is only an input. Do not have a computer on **COM** and another 5 V supply at the same time, unless you have measured that neither feeds the other.
-- The whole board, with the power of the car: [docs/esp32-board.pdf](../docs/esp32-board.pdf). It is a plan, not built yet.
+- The whole board, with the power of the car: [board/](../board/README.md).
 
 ## Build
 
