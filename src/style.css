@@ -1765,7 +1765,7 @@ a.b {
   text-underline-offset: 3px;
 }
 
-/* Meters: a made-up amplifier. The picture has the box, the lit windows, the knob and four buttons; the scales, the needles and the words are drawn over it. --u is one pixel of the picture. The same by day and by night */
+/* Meters: a McIntosh MC462. The picture has the box, the lit windows, the two knobs and the lamps of Power Guard; the scales, the needles, the marks of the knobs and the buttons are drawn over it. --u is one pixel of the picture. The same by day and by night */
 [data-tab="meters"] main {
   display: grid;
   align-content: safe center;
@@ -1784,7 +1784,7 @@ a.b {
 }
 #vu {
   width: 100%;
-  max-width: min(1700px, calc((100vh - 150px) * 2.178));
+  max-width: min(1700px, calc((100vh - 150px) * 1.562));
   margin: 0 auto;
 }
 #vu > .note {
@@ -1792,17 +1792,17 @@ a.b {
   color: #a9adb3;
 }
 .full #vu {
-  max-width: calc((100vh - 32px) * 2.178);
+  max-width: calc((100vh - 32px) * 1.562);
 }
 .amp {
-  --u: calc(100cqw / 1416);
+  --u: calc(100cqw / 1112);
   position: relative;
   container-type: inline-size;
   color: #d6dae0;
 }
 .ph {
   position: relative;
-  aspect-ratio: 1416 / 650;
+  aspect-ratio: 1112 / 712;
   background: url(amp.webp) 0 0 / 100% 100%;
 }
 .ph > *,
@@ -1858,11 +1858,11 @@ a.b {
   stroke: #0a1f5a40;
   stroke-width: 5;
 }
-.dial .lamp {
-  fill: #2b3f77;
-}
-.dial .lamp.on {
-  fill: #ff2412;
+/* Power Guard: that input is at its limit */
+.lamp.on {
+  border-radius: 1px;
+  background: #ff3a24;
+  box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #ff2a12;
 }
 .dim {
   position: absolute;
@@ -1876,18 +1876,18 @@ a.b {
 }
 .pw {
   border-radius: 50%;
-  background: #6fa8ff;
-  box-shadow: 0 0 calc(12 * var(--u)) calc(3 * var(--u)) #3f86ff;
+  background: #3fe03a;
+  box-shadow: 0 0 calc(8 * var(--u)) calc(2 * var(--u)) #1fa01c;
 }
 .dark .pw {
   background: #ff3a24;
-  box-shadow: 0 0 calc(12 * var(--u)) calc(3 * var(--u)) #ff2a12;
+  box-shadow: 0 0 calc(8 * var(--u)) calc(2 * var(--u)) #ff2a12;
 }
 .amp .vv {
   display: grid;
   place-content: center;
   text-align: center;
-  font: 600 calc(31 * var(--u)) / 1.1 "Barlow Semi Condensed", Barlow, sans-serif;
+  font: 600 calc(34 * var(--u)) / 1.1 "Barlow Semi Condensed", Barlow, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .ph input {
@@ -1912,8 +1912,10 @@ a.b {
 .kn svg {
   position: absolute;
   inset: 0;
-  stroke: #c3c7cd;
-  stroke-width: 2;
+  width: 100%;
+  height: 100%;
+  stroke: #35c93a;
+  stroke-width: 1.4;
 }
 .kn > i {
   position: absolute;
@@ -1923,49 +1925,66 @@ a.b {
 .kn > i::after {
   content: "";
   position: absolute;
-  left: 48.7%;
-  top: 17.5%;
-  width: 2.6%;
-  height: 12%;
+  left: 48.9%;
+  top: 27%;
+  width: 2.2%;
+  height: 11%;
   border-radius: 9px;
-  background: #0b0d10;
+  background: #e6e9ed;
 }
-.bt span {
+.rk {
+  cursor: pointer;
+}
+.rk > i::after {
+  left: 48.3%;
+  top: 14%;
+  width: 3.4%;
+  height: 17%;
+}
+.amp .cap {
   text-align: center;
-  font-size: calc(18 * var(--u));
+  font-size: calc(13 * var(--u));
   line-height: 1.3;
-  color: #a9adb3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #35c93a;
 }
 .key {
   display: grid;
+  place-content: center;
   justify-items: center;
-  align-content: start;
-  gap: calc(5 * var(--u));
-  padding: calc(3 * var(--u)) 0 0;
-  border-radius: calc(6 * var(--u));
-  font-size: calc(22 * var(--u));
+  gap: calc(6 * var(--u));
+  border-radius: calc(5 * var(--u));
+  font-size: calc(21 * var(--u));
   line-height: 1;
   font-weight: 600;
+  color: #2c9f35;
 }
 .key i {
-  width: calc(20 * var(--u));
-  height: calc(4 * var(--u));
+  width: calc(18 * var(--u));
+  height: calc(3 * var(--u));
   border-radius: 9px;
-  background: #3b3e43;
+  background: #1d3a20;
+}
+.key[aria-pressed="true"] {
+  color: #5cf25a;
 }
 .key[aria-pressed="true"] i {
-  background: #7db2ff;
-  box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #3f86ff;
+  background: #5cf25a;
+  box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #1fa01c;
 }
-.key:not([data-a="preset"]) {
-  align-content: center;
-  height: 10.5% !important;
-  margin-top: calc(24 * var(--u));
-  padding: 0;
-  background: #0c0d0e;
+.key:not([data-k]) {
+  background: #0b0c0b;
   box-shadow:
-    inset 0 1px 2px #000,
+    inset 0 0 0 1px #ffffff14,
     0 1px 0 #ffffff1f;
+}
+/* Around the left knob, whose mark points at the one chosen */
+.key[data-k] {
+  font-size: calc(16 * var(--u));
+}
+.key[data-k] i {
+  display: none;
 }
 /* A phone held upright: the buttons go below the picture, at the size of a finger. Full turns the amplifier on its side */
 @media (max-width: 760px) and (orientation: portrait) {
@@ -1997,6 +2016,7 @@ a.b {
     background: #1b1d20;
   }
   #app:not(.full) .key i {
+    display: block;
     width: 20px;
     height: 4px;
   }
@@ -2004,8 +2024,8 @@ a.b {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: min(100vh, 217.8vw);
-    width: min(100dvh, 217.8vw);
+    width: min(100vh, 156.2vw);
+    width: min(100dvh, 156.2vw);
     transform: translate(-50%, -50%) rotate(90deg);
   }
 }

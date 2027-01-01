@@ -5,7 +5,7 @@
 #   online.js   Setup, Online access
 #   actions.js  what buttons, fields and drags do
 #   tips.js     the description of each control
-#   amp.webp    the amplifier of Meters: a made-up one, drawn for this app
+#   amp.webp    the amplifier of Meters: a McIntosh MC462, from a photo of the maker. Its scales, needles and marks were taken out, because the app draws them
 # All but core.js share one scope, in this order.
 import base64, re
 

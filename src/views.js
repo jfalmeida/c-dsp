@@ -162,10 +162,10 @@ const warn = () => {
 };
 // The needles. A dial goes by amplitude, as a real one: the loud end takes most of the arc. d is in dB below the top of the scale
 const deg = d => -37 + 69 * 10 ** (d / 40);
-// Everything over the picture goes by its pixels: AX, AY is the corner of amp.webp in them, 1416 x 650 its size
-const AX = 60,
-  AY = 110,
-  spot = (x, y, w, h) => `left:${(((x - AX) / 1416) * 100).toFixed(2)}%;top:${(((y - AY) / 650) * 100).toFixed(2)}%;width:${((w / 1416) * 100).toFixed(2)}%;height:${((h / 650) * 100).toFixed(2)}%`;
+// Everything over the picture goes by the pixels of the photo it was cut from: AX, AY is the corner of amp.webp in them, 1112 x 712 its size
+const AX = 24,
+  AY = 236,
+  spot = (x, y, w, h) => `left:${(((x - AX) / 1112) * 100).toFixed(2)}%;top:${(((y - AY) / 712) * 100).toFixed(2)}%;width:${((w / 1112) * 100).toFixed(2)}%;height:${((h / 712) * 100).toFixed(2)}%`;
 const dial = k => {
   const i = S.vu[k],
     at = (d, r) => {
@@ -174,19 +174,21 @@ const dial = k => {
     },
     arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 0 1 ${at(b, r)}`,
     n = esc(C().ins[i].name);
-  // The glass is 458 x 147; the needle turns about a point well below it
-  return `<button class="dial" style="${spot(k ? 840 : 239, 305, 458, 147)}" data-a="vuin" data-k="${k}" aria-label="Meter ${k ? 'right' : 'left'}: input ${i + 1}, ${n}. Change input"><svg viewBox="-229 -388 458 147" aria-hidden="true"><path class="ln" d="${arc(-60, -6, 340)}"/><path class="hot" d="${arc(-6, 0.4, 342)}"/>${[-40, -30, -20, -15, -10, -6, -3, 0]
+  // The glass is 458 x 191 in the units of the drawing; the needle turns about a point well below it
+  return `<button class="dial" style="${spot(k ? 663.5 : 168.5, 482, 332.5, 138.7)}" data-a="vuin" data-k="${k}" aria-label="Meter ${k ? 'right' : 'left'}: input ${i + 1}, ${n}. Change input"><svg viewBox="-229 -410 458 191" aria-hidden="true"><path class="ln" d="${arc(-60, -6, 340)}"/><path class="hot" d="${arc(-6, 0.4, 342)}"/>${[-40, -30, -20, -15, -10, -6, -3, 0]
     .map(d => {
       const [t, w] = at(d, 366);
       return `<path class="${d < -6 ? 'ln' : 'ln r'}" d="M${at(d, 340)}L${at(d, 353)}"/>${d === -15 || d === -30 ? '' : `<text class="${d < -6 ? '' : 'r'}" x="${t}" y="${+w + 5}">${d - S.vur || '0'}</text>`}`;
     })
-    .join('')}${[-35, -25, -22.5, -17.5, -12.5, -11.2, -9, -8, -7, -5, -4, -2, -1].map(d => `<path class="ln ${d < -6 ? 'th' : 'th r'}" d="M${at(d, 340)}L${at(d, 347)}"/>`).join('')}<text class="u" y="-303">dB</text><text class="who" y="-272">${i + 1}   ${n}</text></svg><svg class="nl" viewBox="-229 -388 458 147" aria-hidden="true"><g class="ndl" data-vu="${k}"><path class="sh" d="M5 0L3 -354"/><path d="M0 0V-358"/></g><circle class="lamp" data-vl="${k}" cx="208" cy="-372" r="5"/></svg><i class="dim"></i></button>`;
+    .join('')}${[-35, -25, -22.5, -17.5, -12.5, -11.2, -9, -8, -7, -5, -4, -2, -1].map(d => `<path class="ln ${d < -6 ? 'th' : 'th r'}" d="M${at(d, 340)}L${at(d, 347)}"/>`).join('')}<text class="u" y="-303">dB</text><text class="who" y="-252">${i + 1}   ${n}</text></svg><svg class="nl" viewBox="-229 -410 458 191" aria-hidden="true"><g class="ndl" data-vu="${k}"><path class="sh" d="M5 0L3 -354"/><path d="M0 0V-358"/></g></svg><i class="dim"></i></button><i class="lamp" data-vl="${k}" style="${spot(k ? 618.5 : 533.5, 548.5, 12, 6)}"></i>`;
 };
 const V = {
   meters() {
     needles();
-    const key = (x, a, on, t, l) => `<button class="key" style="${spot(x - 34, 530, 68, 106)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`;
-    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(712, 330, 112, 100)}"></div><div class="kn" id="vuk" style="${spot(655, 458, 224, 224)}"><svg viewBox="0 0 224 224" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 112 112)" d="M112 ${j % 5 ? 9 : 4}V15"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"><i class="pw" style="${spot(1284, 594, 16, 16)}"></i></div><div class="bt"><span style="${spot(215, 500, 292, 26)}">Preset</span>${S.cfg.map((x, i) => key([249, 323, 398, 473][i], `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span style="${spot(916, 500, 228, 26)}">Top of the scale</span>${[0, 10, 20].map((v, i) => key(950 + i * 80, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(1212, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume: it changes when you let go.</p></div>`;
+    const key = (x, y, w, h, a, on, t, l) => `<button class="key" style="${spot(x - w / 2, y, w, h)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`,
+      top = [0, 10, 20],
+      at = top.indexOf(S.vur);
+    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(503, 640, 160, 60)}"></div><i class="pw" style="${spot(579.5, 713, 7, 7)}"></i><button class="kn rk" style="${spot(229.3, 794, 96, 96)};--a:${(at - 1) * 45}deg" data-a="go" data-k="vur" data-v="${top[(at + 1) % 3]}" aria-label="Next top of the scale"><i></i></button><span class="cap" style="${spot(810.8, 744, 150, 18)}">Volume</span><div class="kn" id="vuk" style="${spot(810.8, 767, 150, 150)}"><svg viewBox="0 0 150 150" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 75 75)" d="M75 ${j % 5 ? 4 : 1}V8"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"></div><div class="bt"><span class="cap" style="${spot(170, 634, 330, 18)}">Preset</span>${S.cfg.map((x, i) => key(215 + i * 80, 655, 72, 52, `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span class="cap" style="${spot(187, 728, 180, 18)}">Top of the scale</span>${top.map((v, i) => key([212, 277, 342][i], [774, 745, 774][i], 54, 34, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(885.8, 655, 72, 52, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume: it changes when you let go.</p></div>`;
   },
   listen() {
     const c = C();
