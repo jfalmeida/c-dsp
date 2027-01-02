@@ -21,7 +21,7 @@
 #define VALUES (7 + 4 * NW)
 #define IDLE 10000   /* ms without pages until the USB is let go */
 #define SETTLE 20    /* ms muted after the last filter: the 640 values of the FIR are 13.3 ms of sound */
-#define RING 200     /* ms muted after the last biquad: what the old ones left ringing in the bass is then 31 dB or more below the music [calculated, car-tune experiments/xtc_switch.py] */
+#define RING 200     /* ms muted after the last biquad: what the old ones left is then 56 dB or more below the music [calculated, 12 invented cars, car-tune experiments/xtc_switch.py] */
 #define MOST 64      /* messages of one page waiting. The app never has more than a few */
 
 typedef struct Msg { struct Msg *next; int n; u8 d[]; } Msg;
@@ -556,6 +556,7 @@ static int cap_v(void) { return (int)ceil(-2 * cap); } /* a limit between two st
    FIR is written. The runs of the crossed channels come last: they open when the filters are there */
 #define PAIR_MAX 20000
 #define FIRST 9
+#define BIQ 683      /* in the 833 values of a Dirac channel: 30 biquads from here on, and the 640 of the FIR before */
 static uint32_t word(const u8 *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 static bool gate(int a) { return a < NW; }
 /* Only the filters of the two sides and the inputs of the crossed ones, with values that make sense */
@@ -569,6 +570,8 @@ static bool fits(const u8 *b, int n) {
         int a = b[i] << 8 | b[i + 1], k = b[i + 2] << 8 | b[i + 3];
         i += 4;
         if (!k || i + 8 * k > n || (gates && !gate(a))) return false;
+        int first = (a - NW) % 833;
+        if (!gate(a) && first + k > BIQ && (first < BIQ || (first - BIQ) % 5 || k % 5)) return false; /* whole biquads, apart from the rest */
         for (int j = 0; j < 2 * k; j++) {
             int at = a + j % k, c = (at - NW) / 833, o = (at - NW) % 833, kind;
             uint32_t v = word(b + i + 4 * j);
@@ -615,36 +618,40 @@ static void astray(const u8 *f) {
     }
     bad("a write of crosstalk cancelling may be in preset %d, changed meanwhile, at %d", (q & 3) + 1, a);
 }
+/* One write of put_set. A write to the flash goes to the preset in use, whichever it is: so that is asked before each one. It takes longer, but the sound is back
+   by then. What plays is only asked about every 12 writes, some 40 ms: nobody turns the knob to another preset and back in less */
+typedef struct { int flag, count; u8 last[64]; } Put;
+static bool put_one(Put *p, int a, const u8 *v, int m) {
+    u8 f[64], r[64];
+    bool flash = p->flag & 0x40, good = false;
+    f[0] = 5 + 4 * m, f[1] = 0x13, f[2] = p->flag, f[3] = a >> 8, f[4] = a;
+    if (v) memcpy(f + 5, v, 4 * m); else memset(f + 5, 0, 4 * m);
+    p_alive();
+    seal(f);
+    if (flash) soil();
+    for (int z = 0; z < 3 && !good && open_; z++) {
+        if ((flash || !(p->count++ % 12)) && !still()) break;
+        if (flash) memcpy(p->last, f, 64);
+        good = saved(f, r, ask(f, r));
+    }
+    if (!good && *p->last) astray(p->last);
+    if (good && a >= NW && (a - NW) % 833 >= BIQ) rang = p_ms();
+    return good;
+}
 /* One of the sets, to the flash (40) or to what plays (A0). gates: only the inputs of the crossed ones. Closing goes first, opening goes last.
-   A write to the flash goes to the preset in use, whichever it is: so that is asked before each one. It takes longer, but the sound is back by then.
-   What plays is only asked about every 12 writes, some 40 ms: nobody turns the knob to another preset and back in less */
+   The biquads go whole, two in a write: one that is half old and half new for 3 ms can be unstable, and the music in it grows a thousand times. And what plays
+   gets zeros in all of them first, which empties them: with what the old ones had inside, the new ones can ring louder than the music for half a second
+   [calculated, car-tune experiments/xtc_switch.py]. So A0 is for when it is muted */
 static bool put_set(bool on, int flag, bool gates) {
-    u8 f[64], r[64], sent[64] = {0};
-    int count = 0;
-    for (int t = 0; t < 2; t++) for (int i = FIRST; i < pair_n;) {
-        int a = pair[i] << 8 | pair[i + 1], k = pair[i + 2] << 8 | pair[i + 3];
+    Put p = {.flag = flag};
+    for (int t = flag == 0xA0 && !gates ? 0 : 1; t < 3; t++) for (int i = FIRST; i < pair_n;) { /* 0: the zeros */
+        int a = pair[i] << 8 | pair[i + 1], k = pair[i + 2] << 8 | pair[i + 3], most = a >= NW && (a - NW) % 833 >= BIQ ? 10 : 14;
         const u8 *v = pair + i + 4 + (on ? 4 * k : 0);
         i += 4 + 8 * k;
-        if (gate(a) == (on == !t) || (gates && !gate(a))) continue;
-        for (int j = 0; j < k; j += 14) {
-            int m = k - j < 14 ? k - j : 14;
-            f[0] = 5 + 4 * m, f[1] = 0x13, f[2] = flag, f[3] = (a + j) >> 8, f[4] = a + j;
-            memcpy(f + 5, v + 4 * j, 4 * m);
-            p_alive();
-            seal(f);
-            if (flag & 0x40) soil();
-            int n = -1;
-            for (int z = 0; z < 3 && n < 0; z++) {
-                if (!open_) return false;
-                if (flag & 0x40 || !(count++ % 12)) if (!still()) { if (*sent) astray(sent); return false; }
-                if (flag & 0x40) memcpy(sent, f, 64);
-                if (!saved(f, r, n = ask(f, r))) n = -1;
-            }
-            if (n < 0) { if (*sent) astray(sent); return false; }
-            if (!gate(a) && (a - NW) % 833 + j + m > 683) rang = p_ms(); /* the biquads come after the 640 of the FIR */
-        }
+        if (t ? gate(a) == (on == (t == 1)) || (gates && !gate(a)) : most != 10) continue;
+        for (int j = 0; j < k; j += most) if (!put_one(&p, a + j, t ? v + 4 * j : NULL, k - j < most ? k - j : most)) return false;
     }
-    if (*sent && !still()) { astray(sent); return false; }
+    if (*p.last && !still()) { astray(p.last); return false; }
     return true;
 }
 static void tell_xtc(Page *to, const char *why) {
@@ -732,7 +739,10 @@ static void look(void) {
     if (open_ && was >= 0 && p_get(k, y, 5) == 5) {
         if (!stamp_of(preset, st)) return again(1000);
         if (!memcmp(st, y, 4)) { /* it was cut half way: all of it again */
-            bool good = put_set(y[4], 0xA0, false) && settle(y[4]); /* the flash takes longer than RING */
+            u8 r[64];
+            int m = reg(0xFFDB);
+            if (!m) hushed(1), sure(F(3, 0x17, 1), r); /* given back after this, by run */
+            bool good = m >= 0 && put_set(y[4], 0xA0, false) && settle(y[4]); /* the flash takes longer than RING */
             bad("a change of crosstalk cancelling cut half way: %s", good ? "finished" : "not finished yet");
             was = good ? y[4] ? ON : OFF : -1;
         }

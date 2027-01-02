@@ -99,6 +99,7 @@ async def trial(kind, b):
         ok('  it plays', not has(on, U.plays), has(on, U.plays)[:5]); ok('  it is saved', not has(on, U.flash), has(on, U.flash)[:5]); ok('  nothing else changed', {a: v for a, v in U.d.sets[0].items() if a not in on and v != was.get(a, bytes(4))} == {})
         g = [(t, f) for t, f in U.got if f[1] in (0x13, 0x17)]; m = [i for i, (t, f) in enumerate(g) if f[1] == 0x17]; ok('  muted only while what plays changes', len(m) == 2 and m[0] == 0 and g[0][1][2] == 1 and g[m[1]][1][2] == 0 and all(f[2] == 0xA0 for _, f in g[1:m[1]]) and all(f[2] == 0x40 for _, f in g[m[1] + 1:]), m, len(g))
         last = max(t for t, f in g[1:m[1]] if W(f) > 1975 and (W(f) - 1976) % 833 > 682); ok('  0.2 s muted after the last biquad', g[m[1]][0] - last >= .199, g[m[1]][0] - last)
+        bq = [f for _, f in g[1:m[1]] if W(f) > 1975 and (W(f) - 1976) % 833 > 682]; ok('  the biquads are emptied first, and go whole', len(bq) == 60 and not any(any(f[5:f[0]]) for f in bq[:30]) and all((W(f) - 1976 - 683) % 833 % 5 == 0 and (f[0] - 5) % 20 == 0 for f in bq), len(bq))
         ok('  the crossed channels open last', [W(f) for _, f in g[1:m[1]]][-6:] == GATES and min(W(f) for _, f in g[1:m[1] - 6]) > 1975); print('     %d writes muted, %.0f ms here; %d after' % (m[1] - 1, 1000 * (g[m[1]][0] - g[0][0]), len(g) - m[1] - 1))
         ok('  the pages show the crossed channels open', await until(lambda: T(A, 'C().rt[0][3].on&&C().rt[1][4].on')) and await until(lambda: T(B, 'C().rt[0][3].on&&C().rt[1][4].on'))); ok('  and nothing to save', not await T(A, 'uns') and not await T(B, 'uns')); ok('  one stamp more', U.d.mem[0xFFC8:0xFFCC] != bytes(4))
         await A.screenshot(path=os.path.join(O, 'xtc_on.png')); C = await page(); ok('a page that arrives later knows', await shows(C, 'true')); await C.close()
@@ -133,7 +134,7 @@ async def trial(kind, b):
         # ---- the knob away and back while it compares, before any page sees it: the key must come back
         U.d.lag = .003; n0 = len(U.got); ok('kept again', await hand(b'\xfa\2\0' + P) is True); await until(lambda: sum(f[1] == 0x3D for _, f in U.got[n0:]) > 20); U.turn(1); await asyncio.sleep(.08); U.turn(0); U.d.lag = 0; await asyncio.sleep(1.5); ok('  the key is back', await until(lambda: key_in(A), 8), await key(A))
         # ---- the knob goes to another preset meanwhile. What was asked for the first one must never be written in the second
-        for n in (30, 117, 150, 203):
+        for n in (30, 150, 200, 260):
             two = dict(U.d.sets[1]); U.knob = n; await T(A, '(A.xtc(),1)'); ok('the knob after %d writes: the other preset is safe' % n, await until(lambda: T(A, 'S.p===1&&!!dev'), 12)); await asyncio.sleep(1.2)
             odd = [a for a in {**U.d.sets[1], **two} if U.d.sets[1].get(a, U.d.dirac(1).get(a)) != two.get(a, U.d.dirac(1).get(a))]; ok('  nothing of the first is left in it', not [a for a in odd if a > 1975], odd[:5]); ok('  it plays what it has, with sound', idle() and not [a for a in U.d.ram if a > 1975 and U.d.ram[a] != U.flash(a, 1)])
             await T(A, '(A.preset({i:0}),1)'); await asyncio.sleep(.4); await T(A, "($('#dlg').open&&$('#dy').click(),1)"); ok('  back in the first: one set, whole', await until(lambda: any(not has(s, U.flash) and not has(s, U.plays) for s in (on, off)) and idle(), 12)); await until(lambda: key_in(A)); await asyncio.sleep(.3)
@@ -141,8 +142,8 @@ async def trial(kind, b):
             ok('  and off again', await shows(A, 'false')); await asyncio.sleep(.8)
         # ---- the power, at any moment. both: the DSP too; if not, only the bridge, and the DSP goes on as it was left, muted
         for g in (A, B): await g.close()
-        now = False; log = []   # the writes: 1 that mutes, 124 that play, 1 with the sound back, 124 to the flash and the stamp
-        for both, n in [(True, 1), (True, 60), (True, 122), (True, 140), (True, 200), (True, 249), (True, 250), (False, 3), (False, 70), (False, 125), (False, 200)]:
+        now = False; log = []   # the writes: 1 that mutes, 162 that play, 1 with the sound back, 132 to the flash and the stamp
+        for both, n in [(True, 1), (True, 60), (True, 160), (True, 180), (True, 240), (True, 295), (True, 296), (False, 3), (False, 70), (False, 163), (False, 240)]:
             A = await page(); await shows(A, str(now).lower())
             def death():
                 q.kill(); q.wait()

@@ -164,7 +164,7 @@ APP = (0x05, 0x08, 0x14, 0x31, 0x38, 0x39, 0x3D, 0x04, 0x13, 0x17, 0x19, 0x25, 0
 #   2  loads the preset and answers when it is done, after about 2.4 s: 02 AB, or FF if it failed. Dirac Live sends it once, at the end
 LOAD = 2
 SETTLE = 0.02  # s muted after the last filter: the 640 values of the FIR are 13.3 ms of sound
-RING = 0.2  # s muted after the last biquad: what the old ones left ringing in the bass is then 31 dB or more below the music [calculated]
+RING = 0.2  # s muted after the last biquad: what the old ones left is then 56 dB or more below the music [calculated]
 
 SHORT = {0x05: 5, 0x08: 4, 0x14: 5, 0x38: 4, 0x3D: 6, 0x04: 5, 0x13: 9, 0x19: 5, 0x30: 27}  # sizes without which a frame makes no sense
 
@@ -968,6 +968,9 @@ class Pair:
             off, on = b[i + 4:i + 4 + 4 * n], b[i + 4 + 4 * n:i + 4 + 8 * n]
             if not n or len(on) < 4 * n or gates and a >= NWORDS:
                 raise ValueError("cut short, or out of order")
+            first = (a - NWORDS) % 833
+            if a >= NWORDS and first + n > 683 and (first < 683 or (first - 683) % 5 or n % 5):
+                raise ValueError("whole biquads, apart from the rest")
             for j in range(2 * n):
                 self.value(a + j % n, (off + on)[4 * j:4 * j + 4])
             gates = gates or a < NWORDS
@@ -991,11 +994,18 @@ class Pair:
         return any(k >= NWORDS or 16 <= k < 232 and (k - 16) % 8 in self.cross for k in range(a, a + n))
 
     def frames(self, on, flag, gates=False):
-        """Closing goes first, opening goes last."""
-        for a, off, yes in sorted(self.runs, key=lambda x: (x[0] < NWORDS) == on):
-            v = yes if on else off
-            for j in range(0, len(v) if a < NWORDS or not gates else 0, 56):
-                yield seal([5 + len(v[j:j + 56]), 0x13, flag, *(a + j // 4).to_bytes(2, "big"), *v[j:j + 56]])
+        """Closing goes first, opening goes last. The biquads go whole, two in a write: one that is half old and half new for 3 ms can be unstable, and the
+        music in it grows a thousand times. And what plays gets zeros in all of them first, which empties them: with what the old ones had inside, the
+        new ones can ring louder than the music for half a second (calculated, car-tune experiments/xtc_switch.py). So A0 is for when it is muted."""
+        runs = [(a, on and yes or off) for a, off, yes in sorted(self.runs, key=lambda x: (x[0] < NWORDS) == on) if a < NWORDS or not gates]
+        for a, v in [(a, bytes(len(v))) for a, v in runs if self.biquads(a)] * (flag == 0xA0) + runs:
+            most = 40 if self.biquads(a) else 56
+            for j in range(0, len(v), most):
+                yield seal([5 + len(v[j:j + most]), 0x13, flag, *(a + j // 4).to_bytes(2, "big"), *v[j:j + most]])
+
+    @staticmethod
+    def biquads(a):
+        return a >= NWORDS and (a - NWORDS) % 833 >= 683
 
 
 # ---------- Hub: the plugin over TCP, the app over WebSocket ----------
@@ -1271,7 +1281,11 @@ class Hub:
             if not stamp:
                 return self.again(1)
             if stamp == y[:4]:  # it was cut half way: all of it again
-                good = await self.put_set(bool(y[4]), 0xA0) and await self.settle(bool(y[4]))
+                m = await self.reg(0xFFDB)
+                if m == 0:  # given back after this, by look
+                    self.hushed(1)
+                    await self.sure(seal([3, 0x17, 1]))
+                good = m is not None and await self.put_set(bool(y[4]), 0xA0) and await self.settle(bool(y[4]))
                 print("usb     a change of crosstalk cancelling cut half way: " + ("finished" if good else "not finished yet"))
                 was = ("on" if y[4] else "off") if good else None
             if was is not None:
