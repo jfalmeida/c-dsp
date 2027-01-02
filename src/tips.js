@@ -10,6 +10,7 @@ const spkTip = i => {
 };
 const TA = {
   vufull: 'Hides the menus, or brings them back.',
+  xtc: 'Crosstalk cancelling: keeps the sound of each side away from the other ear. On or off at the same loudness, with a short silence while the filters change. It needs Dirac on.',
   vuin: 'Tap to show the next input on this dial.',
   seed: 'Opens the Dirac page, where this channel is drawn: measured, filter and expected result.',
   undo: 'Takes back the last change made in this browser to this preset. What other pages changed stays.',

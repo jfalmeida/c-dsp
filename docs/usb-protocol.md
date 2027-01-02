@@ -107,6 +107,26 @@ The firmware gives a good reason: see "An open USB link can hang the DSP" in `fi
 
 Disconnecting in software does not separate the grounds. If alternator noise shows up, feed the ESP32 from the same point as the DSP or add a USB isolator (Full Speed).
 
+## Crosstalk cancelling: two sets of filters in the bridge (tested with the simulated DSP only)
+A preset can have two sets of Dirac filters, without the cancelling and with it. Two channels, one for each side (say 1 and 2), have other filters in each set. Two more, the crossed ones (say 4 and 5), play each side through the speakers of the other: their filters stay in the DSP, and only their inputs in the routing open and close. The DSP has one set, in the flash and playing. The bridge keeps both, and the XTC key of the Meters page changes from one to the other. Which channels they are comes with the filters: nothing here assumes it.
+
+Messages, with `FA` in front:
+- `FA 02 [preset]` + the two sets, from a program on the local network: the bridge keeps them if they make sense, and answers `FA {"kept": true|false, "p": preset}`. With nothing after the preset, it forgets them. Not accepted from a page on the internet.
+- `FA 01 [preset] [0|1]`, from a page: change to the set without it (0) or with it (1).
+- `FA {"p", "on", "t", "d"}`, to the pages: what the preset in use has. Without `on` it has no crosstalk cancelling, and the app shows no key. `t` tells one pair from another, `d` are the two channels of the sides and the two crossed ones, `why` says why nothing was done.
+
+The two sets, in bytes: `01`, the two channels of the sides, the two crossed ones (from 0), 4 bytes that tell this pair from others, and then runs of values: address (2 bytes), how many (2 bytes), the values without it, the values with it (4 bytes each, as in the DSP). Only the gain, the delay, the FIR and the biquads of the channels of the sides, and the routing of the crossed ones. The biquads first, the routing last.
+
+What the bridge does:
+1. **It looks before it believes.** When the DSP is found, when the preset changes and after somebody writes other Dirac filters, it reads those values from the flash and compares. If they are not one of the two sets, there is no key. So filters exported later by Dirac Live are never written over.
+2. **The change:** mute; write the values with `A0` (playing only), closing the crossed channels first and opening them last; wait until 200 ms after the last biquad, because what the old ones leave ringing in the bass is as loud as the music at first; sound back; write the same with `40` (flash only), a new stamp, and the routing to the other pages with `FE`. If it was muted before, it stays muted. 124 writes: about 0.4 s muted, calculated from the 0.7 s that four filters took on the real DSP.
+3. **Before each write to the flash it asks which preset is in use,** because the knob can change it at any moment.
+4. **If the power goes half way:** before starting, it keeps which set was asked for and the stamp of the preset. The next time it sees that preset with that stamp, it writes the whole set again and gives the sound back.
+5. **If the DSP refuses a write,** it loads the preset again from the flash and says so.
+6. **With Dirac off** the channels let everything through, and the crossed ones would play each side in the speakers of the other. So the bridge closes them, playing only, before it turns Dirac off or when it sees that the remote did, and opens them after. The key is grey.
+
+To try on the bench, with the amplifiers off: that the change makes no click, how long it is, and item 6.
+
 ## Saving with a delay (not proven on the real DSP)
 - Each change goes to the DSP at once with `A0` (playing only). After `hold` seconds without changes (10 by default, Setup, Saving, 0 to 600) the app saves what differs from the flash with `C0` and writes the stamp. With `hold` = 0 it uses `80`, like the plugin.
 - It also saves when the page is closed or hidden, before pausing and before changing preset. If the page that made the change loses its link, the bridge saves for it.

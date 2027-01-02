@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define VERSION "0.3.2"
+#define VERSION "0.4.0"
 #define WS_MAX 60000 /* the longest message of a page */
 
 typedef uint8_t u8;

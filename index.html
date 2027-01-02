@@ -1786,6 +1786,29 @@ a.b {
 .full #vu {
   max-width: calc((100vh - 32px) * 1.562);
 }
+/* In the corner of the page, and not on the amplifier */
+.ful {
+  position: fixed;
+  z-index: 2;
+  top: 76px;
+  right: 12px;
+  display: grid;
+  place-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: #a9adb3;
+}
+.full .ful {
+  top: 12px;
+}
+.ful svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
 .amp {
   --u: calc(100cqw / 1112);
   position: relative;
@@ -1924,9 +1947,6 @@ a.b {
   border-radius: 9px;
   background: #e6e9ed;
 }
-.rk {
-  cursor: pointer;
-}
 .rk > i::after {
   left: 48.3%;
   top: 14%;
@@ -1951,6 +1971,19 @@ a.b {
   line-height: 1;
   font-weight: 600;
   color: #2c9f35;
+  background: #0b0c0b;
+  box-shadow:
+    inset 0 0 0 1px #ffffff14,
+    0 1px 0 #ffffff1f;
+}
+/* Around the left knob, whose mark points at the one in use */
+.key.nb {
+  font-size: calc(18 * var(--u));
+  background: none;
+  box-shadow: none;
+}
+.key.nb i {
+  display: none;
 }
 .key i {
   width: calc(18 * var(--u));
@@ -1965,18 +1998,8 @@ a.b {
   background: #5cf25a;
   box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #1fa01c;
 }
-.key:not([data-k]) {
-  background: #0b0c0b;
-  box-shadow:
-    inset 0 0 0 1px #ffffff14,
-    0 1px 0 #ffffff1f;
-}
-/* Around the left knob, whose mark points at the one chosen */
-.key[data-k] {
-  font-size: calc(16 * var(--u));
-}
-.key[data-k] i {
-  display: none;
+.key:disabled {
+  opacity: 0.45;
 }
 /* A phone held upright: the buttons go below the picture, at the size of a finger. Full turns the amplifier on its side */
 @media (max-width: 760px) and (orientation: portrait) {
@@ -2006,6 +2029,9 @@ a.b {
     border-radius: 8px;
     font-size: 18px;
     background: #1b1d20;
+  }
+  #app:not(.full) [data-a='xtc'] {
+    grid-column: 1/-1;
   }
   #app:not(.full) .key i {
     display: block;
@@ -2989,7 +3015,6 @@ const fresh = () => ({
   guard: 2000,
   tab: 'listen',
   vu: [0, 1],
-  vur: 0,
   ch: -1,
   sect: 'xo',
   band: 0,
@@ -3424,6 +3449,7 @@ function open_(url) {
     else if (u[0] === 254) echo(u.subarray(1));
     else if (u[0] === 253) noted(u.subarray(1));
     else if (u[0] === 248) volume(u);
+    else if (u[0] === 250) crosstalk(u.subarray(1));
     else rx(u);
   };
   w.onclose = e => closed(w, e.code);
@@ -3455,6 +3481,8 @@ function begin() {
   missed = false;
   hush = false;
   after = null;
+  xt = null;
+  xtB = false;
   volF = 0;
   volT = null;
   lsM = [];
@@ -3969,6 +3997,26 @@ let again_ = false, // read once more when the reading under way ends
   lsS = '',
   lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
+// Crosstalk cancelling. The bridge keeps two sets of filters for a preset that has it, and says which one the DSP has (FA, JSON): p, and if there is a
+// pair, on, t (which pair) and d (the two channels of the sides and the two crossed). Changing is work of the bridge: FA, 1, preset, on
+let xt = null, // the last that it said
+  xtB = false; // asked to change, not answered yet
+const xtP = () => (live() && dev && xt?.p === S.p && typeof xt.on === 'boolean' ? xt : null),
+  // Which filters these are, for who keeps a drawing of them. null: not known yet
+  xtK = () => (xt?.p === S.p ? (typeof xt.on === 'boolean' ? xt.t + (xt.on ? '+' : '-') : '') : null);
+function crosstalk(u) {
+  let m;
+  try {
+    m = JSON.parse(new TextDecoder().decode(u));
+  } catch {
+    return;
+  }
+  if (typeof m.p !== 'number' || 'kept' in m) return;
+  xt = m;
+  xtB = false;
+  if (m.why) toast(m.why);
+  softR();
+}
 // Saving, Pause and Limits are the same on every page. The bridge passes them on, and the newest wins: a page that was away with newer ones says so
 let setR = false;
 const pubS = () => note('set', { hold: S.hold, nap: S.nap, cap: S.cap, guard: S.guard, t: S.setT });
@@ -4207,7 +4255,7 @@ const meaP = () => (S.mea[S.p]?.c ? S.mea[S.p] : null),
   // par 2: worked out with the biquads after the FIR. The ones kept by older versions are wrong
   dflP = () => {
     const F = S.dfl[S.p];
-    return F?.par === 2 && (!dsN[S.p] || !live() || F.k === sKey(S.p)) ? F : null;
+    return F?.par === 2 && (!dsN[S.p] || !live() || (F.k === sKey(S.p) && (xtK() === null || (F.x ?? '') === xtK()))) ? F : null;
   };
 function setMeas(p, v) {
   S.mea[p] = { t: Date.now(), ...v };
@@ -4224,7 +4272,7 @@ function autoD() {
   if (!dses[p] || dses[p].odd) return;
   const F = dflP(),
     D = useD(),
-    w = k + p + D;
+    w = k + p + D + xtK();
   if (dfT !== w && !(F && D.every(d => F.k === k && F.r.includes(d))) && Date.now() > dfZ) {
     dfT = w;
     return void dread();
@@ -4249,8 +4297,9 @@ const rqs = async l => {
 async function dread() {
   const p = S.p,
     k = sKey(p),
+    x = xtK(),
     D = useD(),
-    R = { k, par: 2, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
+    R = { k, x, par: 2, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
   let n = 0,
     all = D.length * 62;
   dfP = 0;
@@ -4308,7 +4357,7 @@ async function dread() {
     }
     // All of it is read for the preset in use: make sure the knob did not change it meanwhile
     const [u] = await rqs([rd(0xffd8, 1)]);
-    if ((u[4] & 3) !== p || S.p !== p) throw Error('');
+    if ((u[4] & 3) !== p || S.p !== p || (x !== null && xtK() !== x)) throw Error('');
     S.dfl[p] = R;
     save();
   } catch (x) {
@@ -4748,7 +4797,7 @@ const warn = () => {
   const o = BR && !live() && !S.own[S.p] ? null : risky(C());
   return o ? `<p class="wrn" role="status"><strong>Check ${esc(o.name)}.</strong> ${why(o)} <button class="t" data-a="ch" data-i="${C().outs.indexOf(o)}">Show it</button></p>` : '';
 };
-// The needles. A dial goes by amplitude, as a real one: the loud end takes most of the arc. d is in dB below the top of the scale
+// The needles. A dial goes by amplitude, as a real one: the loud end takes most of the arc. d is in dB, and 0 is the loudest the DSP takes
 const deg = d => -37 + 69 * 10 ** (d / 40);
 // Everything over the picture goes by the pixels of the photo it was cut from: AX, AY is the corner of amp.webp in them, 1112 x 712 its size
 const AX = 24,
@@ -4766,17 +4815,19 @@ const dial = k => {
   return `<button class="dial" style="${spot(k ? 663.5 : 168.5, 482, 332.5, 138.7)}" data-a="vuin" data-k="${k}" aria-label="Meter ${k ? 'right' : 'left'}: input ${i + 1}, ${n}. Change input"><svg viewBox="-229 -410 458 191" aria-hidden="true"><path class="ln" d="${arc(-60, -6, 340)}"/><path class="hot" d="${arc(-6, 0.4, 342)}"/>${[-40, -30, -20, -15, -10, -6, -3, 0]
     .map(d => {
       const [t, w] = at(d, 366);
-      return `<path class="${d < -6 ? 'ln' : 'ln r'}" d="M${at(d, 340)}L${at(d, 353)}"/>${d === -15 || d === -30 ? '' : `<text class="${d < -6 ? '' : 'r'}" x="${t}" y="${+w + 5}">${d - S.vur || '0'}</text>`}`;
+      return `<path class="${d < -6 ? 'ln' : 'ln r'}" d="M${at(d, 340)}L${at(d, 353)}"/>${d === -15 || d === -30 ? '' : `<text class="${d < -6 ? '' : 'r'}" x="${t}" y="${+w + 5}">${d}</text>`}`;
     })
     .join('')}${[-35, -25, -22.5, -17.5, -12.5, -11.2, -9, -8, -7, -5, -4, -2, -1].map(d => `<path class="ln ${d < -6 ? 'th' : 'th r'}" d="M${at(d, 340)}L${at(d, 347)}"/>`).join('')}<text class="u" y="-303">dB</text><text class="who" y="-252">${i + 1}   ${n}</text></svg><svg class="nl" viewBox="-229 -410 458 191" aria-hidden="true"><g class="ndl" data-vu="${k}"><path class="sh" d="M5 0L3 -354"/><path d="M0 0V-358"/></g></svg><i class="dim"></i></button><i class="lamp" data-vl="${k}" style="${spot(k ? 618.5 : 533.5, 548.5, 12, 6)}"></i>`;
 };
+const pdeg = i => -60 + 40 * i; // where the left knob points for each preset
 const V = {
   meters() {
     needles();
-    const key = (x, y, w, h, a, on, t, l) => `<button class="key" style="${spot(x - w / 2, y, w, h)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`,
-      top = [0, 10, 20],
-      at = top.indexOf(S.vur);
-    return `<div id="vu"><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(503, 640, 160, 60)}"></div><i class="pw" style="${spot(579.5, 713, 7, 7)}"></i><button class="kn rk" style="${spot(229.3, 794, 96, 96)};--a:${(at - 1) * 45}deg" data-a="go" data-k="vur" data-v="${top[(at + 1) % 3]}" aria-label="Next top of the scale"><i></i></button><span class="cap" style="${spot(810.8, 744, 150, 18)}">Volume</span><div class="kn" id="vuk" style="${spot(810.8, 767, 150, 150)}"><svg viewBox="0 0 150 150" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 75 75)" d="M75 ${j % 5 ? 4 : 1}V8"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"></div><div class="bt"><span class="cap" style="${spot(170, 634, 330, 18)}">Preset</span>${S.cfg.map((x, i) => key(215 + i * 80, 655, 72, 52, `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`)).join('')}<span class="cap" style="${spot(187, 728, 180, 18)}">Top of the scale</span>${top.map((v, i) => key([212, 277, 342][i], [774, 745, 774][i], 54, 34, `data-a="go" data-k="vur" data-v="${v}"`, S.vur === v, v ? '−' + v : '0', `Top of the scale at ${-v} dB`)).join('')}${key(885.8, 655, 72, 52, 'data-a="vufull"', vuf, 'Full', 'Only the amplifier on the screen')}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. Turn the knob for the volume: it changes when you let go.</p></div>`;
+    const key = (x, y, w, h, a, on, t, l, c = '') => `<button class="key${c}" style="${spot(x - w / 2, y, w, h)}" ${a} aria-pressed="${on}" aria-label="${l}"><i></i>${t}</button>`,
+      // The presets go around the knob on the left, whose mark points at the one in use
+      pos = i => [277.3 + 80 * Math.sin((pdeg(i) * Math.PI) / 180), 842 - 80 * Math.cos((pdeg(i) * Math.PI) / 180) - 17],
+      x = xtP();
+    return `<div id="vu"><button class="ful" data-a="vufull" aria-pressed="${vuf}" aria-label="Only the amplifier on the screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${vuf ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg></button><div class="amp"><div class="ph">${dial(0)}${dial(1)}<div class="vv" id="vuv" style="${spot(503, 640, 160, 60)}"></div><i class="pw" style="${spot(579.5, 713, 7, 7)}"></i><div class="kn rk" id="vup" style="${spot(229.3, 794, 96, 96)};--a:${pdeg(S.p)}deg"><i></i></div><span class="cap" style="${spot(810.8, 744, 150, 18)}">Volume</span><div class="kn" id="vuk" style="${spot(810.8, 767, 150, 150)}"><svg viewBox="0 0 150 150" aria-hidden="true">${Array.from({ length: 31 }, (_, j) => `<path transform="rotate(${-135 + j * 9} 75 75)" d="M75 ${j % 5 ? 4 : 1}V8"/>`).join('')}</svg><i></i></div><input type="range" id="vol" min="-60" max="${S.cap}" step=".5" value="${S.vol}" aria-label="Volume"></div><div class="bt"><span class="cap" style="${spot(187, 724, 180, 18)}">Preset</span>${S.cfg.map((x, i) => key(...pos(i), 44, 34, `data-a="preset" data-i="${i}"`, i === S.p, i + 1, `Preset ${i + 1}, ${esc(x.name)}`, ' nb')).join('')}${x ? key(885.8, 655, 72, 52, `data-a="xtc"${S.dirac && !xtB ? '' : ' disabled'}`, x.on, 'XTC', 'Crosstalk cancelling') : ''}</div></div><p class="note">${live() ? 'The needles follow the inputs of the DSP, before the volume.' : 'Made-up movement: the DSP is not connected.'} Tap a dial to choose its input. The knobs are the preset and the volume: they change when you let go.</p></div>`;
   },
   listen() {
     const c = C();
@@ -5782,7 +5833,7 @@ function sway(t) {
       i = S.vu[k],
       fake = bas[680 + i] + 9 * Math.abs(Math.sin(now * 3.4 + k * 0.3)) ** 5 - 6 + 3 * Math.sin(now * 1.3 + k),
       raw = live() ? lvl[680 + i] : lost ? -120 : fake,
-      d = Number.isFinite(raw) ? raw + S.vur : -120,
+      d = Number.isFinite(raw) ? raw : -120,
       to = clamp(deg(clamp(d, -120, 6)), -37, 35);
     for (let j = 0; j < 4; j++) {
       n.s += ((to - n.x) * 169 - n.s * 21) * (dt / 4);
@@ -5917,7 +5968,7 @@ const A = {
     $('#ff input')?.focus();
   },
   go(d) {
-    S[d.k] = d.k === 'dst' || d.k === 'vur' ? +d.v : d.v;
+    S[d.k] = d.k === 'dst' ? +d.v : d.v;
     toast('');
     if (d.k === 'tab') {
       $('#view').scrollTop = 0;
@@ -6059,6 +6110,15 @@ const A = {
   },
   vufull() {
     vuf = !vuf;
+    render();
+  },
+  xtc() {
+    const x = xtP();
+    if (!x || xtB || !S.dirac) return;
+    if (pend) sync0();
+    xtB = true;
+    q.push(Object.assign(Uint8Array.from([250, 1, S.p, +!x.on]), { raw: true })); // in the same line as the writes
+    pump();
     render();
   },
   vuin(d) {
@@ -6595,8 +6655,8 @@ for (const x of ['pointerup', 'pointercancel'])
 let bar = null;
 // The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
 // near: too close to the middle, where a small movement would be a big turn
-const kang = e => {
-  const b = $('#vuk').getBoundingClientRect(),
+const kang = (e, k = '#vuk') => {
+  const b = $(k).getBoundingClientRect(),
     x = e.clientX - b.left - b.width / 2,
     y = e.clientY - b.top - b.height / 2;
   return { a: (Math.atan2(y, x) * 180) / Math.PI, near: Math.hypot(x, y) < b.width * 0.12 };
@@ -6630,6 +6690,35 @@ for (const x of ['pointerup', 'pointercancel'])
       r.dispatchEvent(new Event('input', { bubbles: true }));
     }
     knob();
+  });
+// The one on the left does the same with the presets: it stops at the nearest one, and changes to it when it is let go
+let kp = null;
+document.addEventListener('pointerdown', e => {
+  if (kn || kp || !e.target.closest?.('#vup') || e.button || stop()) return;
+  e.preventDefault();
+  const k = kang(e, '#vup');
+  kp = { a: k.near ? null : k.a, d: pdeg(S.p), p: S.p, id: e.pointerId };
+});
+const near = d => clamp(Math.round((d - pdeg(0)) / 40), 0, 3);
+function pknob(d, i) {
+  $('#vup')?.style.setProperty('--a', d.toFixed(1) + 'deg');
+  document.querySelectorAll('.nb').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === i));
+}
+document.addEventListener('pointermove', e => {
+  if (!kp || e.pointerId !== kp.id || !$('#vup')) return;
+  const k = kang(e, '#vup');
+  if (k.near) return (kp.a = null);
+  if (kp.a !== null) kp.d = clamp(kp.d + ((k.a - kp.a + 540) % 360) - 180, pdeg(0), pdeg(3));
+  kp.a = k.a;
+  pknob(kp.d, near(kp.d));
+});
+for (const x of ['pointerup', 'pointercancel'])
+  document.addEventListener(x, e => {
+    if (!kp || e.pointerId !== kp.id) return;
+    const { d, p } = kp;
+    kp = null;
+    pknob(pdeg(S.p), S.p);
+    if (x === 'pointerup' && p === S.p && near(d) !== p && $('#vup') && !stop()) A.preset({ i: near(d) }); // p: another page may have changed it meanwhile
   });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
@@ -6676,6 +6765,7 @@ document.addEventListener(
   { passive: false },
 );
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && vuf && S.tab === 'meters') return A.vufull();
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('g.spk')) {
     e.preventDefault();
     return A.ch(e.target.closest('g.spk').dataset);
@@ -6700,7 +6790,7 @@ function boot(h) {
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
   if (!Array.isArray(S.vu) || S.vu.length !== 2) S.vu = [0, 1];
-  if (![0, 10, 20].includes(S.vur)) S.vur = 0;
+  delete S.vur;
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
   nbs.clear();
   S.dist = false;
@@ -6755,6 +6845,7 @@ const spkTip = i => {
 };
 const TA = {
   vufull: 'Hides the menus, or brings them back.',
+  xtc: 'Crosstalk cancelling: keeps the sound of each side away from the other ear. On or off at the same loudness, with a short silence while the filters change. It needs Dirac on.',
   vuin: 'Tap to show the next input on this dial.',
   seed: 'Opens the Dirac page, where this channel is drawn: measured, filter and expected result.',
   undo: 'Takes back the last change made in this browser to this preset. What other pages changed stays.',

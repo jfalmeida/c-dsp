@@ -20,6 +20,8 @@
 #define NW 1976
 #define VALUES (7 + 4 * NW)
 #define IDLE 10000   /* ms without pages until the USB is let go */
+#define SETTLE 20    /* ms muted after the last filter: the 640 values of the FIR are 13.3 ms of sound */
+#define RING 200     /* ms muted after the last biquad: what the old ones left ringing in the bass is then 31 dB or more below the music [calculated, car-tune experiments/xtc_switch.py] */
 #define MOST 64      /* messages of one page waiting. The app never has more than a few */
 
 typedef struct Msg { struct Msg *next; int n; u8 d[]; } Msg;
@@ -57,6 +59,13 @@ static volatile bool stop, stopped;
 static int dm;               /* Dirac mode, as the pages know it: raw_state() */
 static int64_t want;         /* a page asked for it: it starts when what was asked before is done, or at this time */
 static bool noise;           /* the test signal of Dirac may have been left playing */
+enum { ASK = -1, NONE, OFF, ON }; /* crosstalk cancelling of the preset in use: not looked at yet, none, and which of its two sets the DSP has */
+static int xtc = ASK;
+static int64_t xtc_at;       /* when to look */
+static u8 *pair;             /* the two sets of the preset in use, if xtc > NONE */
+static int pair_n;
+static int64_t rang;         /* when the last biquad of Dirac was written */
+static bool shut;            /* the crossed channels do not play, because Dirac is off. Only in what plays */
 
 static u8 *seal(u8 *f) {
     u8 s = 0;
@@ -355,6 +364,7 @@ static void pending(const cJSON *v, Page *who) {
         }
     }
 }
+static void again(int ms) { xtc = ASK, xtc_at = p_ms() + ms, shut = false; }
 /* A write got to the DSP: the copy of that preset takes it too, if it goes to the flash */
 static void wrote(const u8 *f) {
     int c = f[1], a = f[3] << 8 | f[4], p = f[1] == 4 && f[2] == 0xFF && f[3] >= 0xC8 && f[3] <= 0xD7 ? (f[3] - 0xC8) / 4 : -1;
@@ -370,7 +380,8 @@ static void wrote(const u8 *f) {
         } else if (x && x->ok) {
             const u8 *v = f + (c == 0x30 ? 7 : 5);
             int n = f[0] - (c == 0x30 ? 7 : 5);
-            if (n % 4 || a + n / 4 > NW) x->ok = false;
+            if (a >= NW) {} /* a filter of Dirac: not in the copy */
+            else if (n % 4 || a + n / 4 > NW) x->ok = false;
             else memcpy(x->b1 + 7 + 4 * a, v, n);
         }
     } else if (c == 0x3F && f[0] != 3) drop_all();
@@ -384,6 +395,7 @@ static void wrote(const u8 *f) {
         unsaved.n = undo.n = 0;
         doubt = false;
         preset = f[2] & 3;
+        again(0);
     }
 }
 /* Did the DSP take this write? 01 is yes. 00 and FF are answers too, but the flash is as it was */
@@ -535,6 +547,212 @@ static int volume(void) {
 static double cap = -10; /* the loudest volume let through: the one set in the app, or -10 dB while nobody said */
 static int cap_v(void) { return (int)ceil(-2 * cap); } /* a limit between two steps is the lower one */
 
+/* ---- crosstalk cancelling (docs/usb-protocol.md). A preset can have two sets of filters, with it and without it. The DSP has one of them, in the flash and
+   playing; here are both ("x<preset>"), and changing is writing the other. Two Dirac channels, one for each side, change their filters; two more carry each
+   side to the speakers of the other, with filters that never change, and only open or close.
+   A pair: 1, the two channels of the sides, the two crossed ones, 4 bytes that tell it from others, and then runs of values: address (2 bytes), how many
+   (2 bytes), the values without it and the values with it. They are written in that order: the biquads first, and what they leave ringing ends while the
+   FIR is written. The runs of the crossed channels come last: they open when the filters are there */
+#define PAIR_MAX 20000
+#define FIRST 9
+static uint32_t word(const u8 *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
+static bool gate(int a) { return a < NW; }
+/* Only the filters of the two sides and the inputs of the crossed ones, with values that make sense */
+static bool fits(const u8 *b, int n) {
+    if (n < FIRST || n > PAIR_MAX || b[0] != 1) return false;
+    for (int i = 1; i < 5; i++) { if (b[i] > 7) return false; for (int j = 1; j < i; j++) if (b[i] == b[j]) return false; }
+    bool gates = false, filters = false;
+    int i = FIRST;
+    while (i < n) {
+        if (i + 4 > n) return false;
+        int a = b[i] << 8 | b[i + 1], k = b[i + 2] << 8 | b[i + 3];
+        i += 4;
+        if (!k || i + 8 * k > n || (gates && !gate(a))) return false;
+        for (int j = 0; j < 2 * k; j++) {
+            int at = a + j % k, c = (at - NW) / 833, o = (at - NW) % 833, kind;
+            uint32_t v = word(b + i + 4 * j);
+            if (gate(at)) {
+                if (at < 16 || at >= 16 + 3 * 72 || ((at - 16) % 8 != b[3] && (at - 16) % 8 != b[4])) return false;
+                kind = (at - 16) / 72, gates = true;
+                if ((kind == 0 && v != 1 && v != 2) || (kind == 2 && v > 1)) return false;
+                if (kind != 1) continue;
+            } else {
+                if ((c != b[1] && c != b[2]) || (o != 3 && o != 6 && o < 43)) return false;
+                filters = true;
+                if (o == 6) { if (v > 960) return false; continue; }
+            }
+            float x;
+            memcpy(&x, &v, 4);
+            if (!(fabsf(x) < 100)) return false;
+        }
+        i += 8 * k;
+    }
+    return gates && filters;
+}
+static int reg(int a) { u8 r[64]; return ask(F(5, 5, a >> 8, a, 1), r) < 5 ? -1 : r[4]; }
+static bool still(void) { int p = reg(0xFFD8); return p >= 0 && (p & 3) == preset; } /* the knob or the remote may have changed it */
+/* One of the sets, to the flash (40) or to what plays (A0). gates: only the inputs of the crossed ones. Closing goes first, opening goes last.
+   A write to the flash goes to the preset in use, whichever it is: so that is asked before each one. It takes longer, but the sound is back by then */
+static bool put_set(bool on, int flag, bool gates) {
+    u8 f[64], r[64];
+    for (int t = 0; t < 2; t++) for (int i = FIRST; i < pair_n;) {
+        int a = pair[i] << 8 | pair[i + 1], k = pair[i + 2] << 8 | pair[i + 3];
+        const u8 *v = pair + i + 4 + (on ? 4 * k : 0);
+        i += 4 + 8 * k;
+        if (gate(a) == (on == !t) || (gates && !gate(a))) continue;
+        for (int j = 0; j < k; j += 14) {
+            int m = k - j < 14 ? k - j : 14;
+            f[0] = 5 + 4 * m, f[1] = 0x13, f[2] = flag, f[3] = (a + j) >> 8, f[4] = a + j;
+            memcpy(f + 5, v + 4 * j, 4 * m);
+            p_alive();
+            seal(f);
+            if (flag & 0x40) soil();
+            int n = -1;
+            for (int z = 0; z < 3 && n < 0; z++) {
+                if (!open_ || (flag & 0x40 && !still())) return false;
+                if (!saved(f, r, n = ask(f, r))) n = -1;
+            }
+            if (n < 0) return false;
+            if (!gate(a) && (a - NW) % 833 + j + m > 683) rang = p_ms(); /* the biquads come after the 640 of the FIR */
+        }
+    }
+    return true;
+}
+static void tell_xtc(Page *to, const char *why) {
+    char s[200];
+    int n = snprintf(s, sizeof s, "\xfa{\"p\": %d", preset);
+    if (xtc > NONE) n += snprintf(s + n, sizeof s - n, ", \"on\": %s, \"t\": %lu, \"d\": [%d, %d, %d, %d]", xtc == ON ? "true" : "false", (unsigned long)word(pair + 5), pair[1], pair[2], pair[3], pair[4]);
+    if (why) n += snprintf(s + n, sizeof s - n, ", \"why\": \"%s\"", why);
+    n += snprintf(s + n, sizeof s - n, "}");
+    if (to) say(to, (u8 *)s, n); else tell(NULL, (u8 *)s, n);
+}
+/* With Dirac off its channels let everything through, and the crossed ones would play each side in the speakers of the other. So they close */
+static void dirac_is(bool on) {
+    if (xtc != ON || shut == !on) return;
+    if (put_set(on, 0xA0, true)) shut = !on;
+}
+/* What was being done ("y<preset>": the stamp, which set, was it muted for this), in case the power goes half way */
+static void plan(const u8 *stamp, bool on, bool muted) {
+    char k[3];
+    key(k, 'y', preset);
+    p_put(k, stamp ? (u8[]){stamp[0], stamp[1], stamp[2], stamp[3], on, muted} : NULL, stamp ? 6 : 0);
+}
+/* What plays has it already: now the flash, the stamp, and the other pages */
+static bool settle(bool on) {
+    Buf done = {0};
+    bool good = put_set(on, 0x40, false);
+    for (int i = FIRST; good && i < pair_n;) {
+        int a = pair[i] << 8 | pair[i + 1], k = pair[i + 2] << 8 | pair[i + 3];
+        for (int j = 0; gate(a) && j < k; j++) {
+            const u8 *v = pair + i + 4 + 4 * (j + (on ? k : 0)), *f = F(9, 0x13, 0x80, (a + j) >> 8, a + j, v[0], v[1], v[2], v[3]);
+            wrote(f);
+            add(&done, f, f[0] + 1);
+        }
+        i += 4 + 8 * k;
+    }
+    good = good && stamp(&done);
+    copy_to(NULL, &done);
+    free(done.b);
+    return good;
+}
+static bool crossed(int a, int n) {
+    for (; n--; a++) if (a >= 16 && a < 232 && ((a - 16) % 8 == pair[3] || (a - 16) % 8 == pair[4])) return true;
+    return false;
+}
+/* Which set does the flash have? 0: neither, -1: no answer */
+static int compare(void) {
+    bool is[2] = {true, true};
+    u8 r[64];
+    for (int i = FIRST; i < pair_n && (is[0] || is[1]);) {
+        int a = pair[i] << 8 | pair[i + 1], k = pair[i + 2] << 8 | pair[i + 3];
+        if (ask(F(4, 0x38, a >> 8, a), r) < 7) return -1;
+        uint32_t at = r[4] << 16 | r[5] << 8 | r[6];
+        for (int j = 0; j < k && (is[0] || is[1]); j += 14) {
+            int m = k - j < 14 ? k - j : 14;
+            uint32_t x = at + 4 * j;
+            p_alive();
+            if (ask(F(6, 0x3D, x >> 16, x >> 8, x, 4 * m), r) < 5 + 4 * m) return -1;
+            for (int s = 0; s < 2; s++) is[s] = is[s] && !memcmp(r + 5, pair + i + 4 + 4 * (s * k + j), 4 * m);
+        }
+        i += 4 + 8 * k;
+    }
+    return is[1] ? ON : is[0] ? OFF : NONE;
+}
+static void look(void) {
+    char k[3];
+    u8 st[4], y[6], r[64];
+    if (!still()) return again(500);
+    free(pair);
+    pair = malloc(PAIR_MAX);
+    xtc = NONE, shut = false;
+    key(k, 'x', preset);
+    pair_n = pair ? p_get(k, pair, PAIR_MAX) : -1;
+    if (pair_n < 1 || !fits(pair, pair_n)) { free(pair); pair = NULL; return tell_xtc(NULL, NULL); }
+    int was = compare();
+    key(k, 'y', preset);
+    if (open_ && was >= 0 && p_get(k, y, 6) == 6) {
+        if (stamp_of(preset, st) && !memcmp(st, y, 4)) { /* it was cut half way: all of it again */
+            bool good = put_set(y[4], 0xA0, false) && settle(y[4]); /* the flash takes longer than RING */
+            if (good && y[5]) good = sure(F(3, 0x17, 0), r) >= 0;
+            bad("a change of crosstalk cancelling cut half way: %s", good ? "finished" : "not finished yet");
+            was = good ? y[4] ? ON : OFF : -1;
+        }
+        if (was >= 0) plan(NULL, false, false);
+    }
+    if (!open_) return;
+    if (was < 0) return again(5000);
+    xtc = was;
+    int d = reg(0xFFE0);
+    if (d >= 0) shut = !d, dirac_is(!d); /* written anyway: nobody knows how the crossed ones were left */
+    tell_xtc(NULL, NULL);
+}
+/* A page pressed the key: FA 01 preset on. Muted while the filters change: with sound they click. What plays changes first and the flash after, with the sound back */
+static void switch_xtc(Page *p, int to, bool on) {
+    u8 st[4], r[64];
+    if (to != preset || xtc < OFF) return tell_xtc(p, "This preset has no crosstalk cancelling ready.");
+    if (on == (xtc == ON)) return tell_xtc(p, NULL);
+    int d = reg(0xFFE0), m = reg(0xFFDB);
+    if (d < 0 || m < 0) return tell_xtc(p, "The DSP did not answer.");
+    if (d) return tell_xtc(p, "Dirac is off.");
+    save_pending(false);
+    if (!open_ || !still() || !stamp_of(preset, st)) return tell_xtc(p, "The DSP did not answer.");
+    plan(st, on, !m);
+    bool good = (m || sure(F(3, 0x17, 1), r) >= 0) && put_set(on, 0xA0, false);
+    int q = open_ ? reg(0xFFD8) : -1;
+    if (!open_) return;
+    if (!good || q < 0 || (q & 3) != preset) { /* back to what the flash has, of the preset it is on now */
+        bad("crosstalk cancelling did not change: %s", good ? "the preset was changed meanwhile" : "the DSP did not take a filter");
+        good = change(F(4, 0x25, q < 0 ? preset : q & 3, 2), r) > 0;
+        if (!good) return again(5000);
+        plan(NULL, false, false);
+        if (!m) sure(F(3, 0x17, 0), r);
+        return tell_xtc(NULL, "The DSP did not take the filters. It plays what it had.");
+    }
+    usleep(SETTLE * 1000);
+    while (p_ms() < rang + RING) p_alive(), usleep(5000);
+    if (!m) good = sure(F(3, 0x17, 0), r) >= 0;
+    if (!open_) return;
+    xtc = on ? ON : OFF, shut = false;
+    tell_xtc(NULL, NULL);
+    if (good && settle(on)) return plan(NULL, false, false);
+    bad("crosstalk cancelling plays, but is not all saved yet");
+    if (open_) again(5000);
+}
+/* FA 02 preset, and a pair, from a program on the local network. Without the pair: forget it. Kept only if it makes sense, and looked at right after */
+static void keep_pair(Page *p, int to, const u8 *b, int n) {
+    char k[3], s[60];
+    bool good = to < 4 && (!n || fits(b, n));
+    if (good) {
+        key(k, 'y', to);
+        p_put(k, NULL, 0);
+        key(k, 'x', to);
+        good = p_put(k, n ? b : NULL, n);
+        if (to == preset) again(0);
+    }
+    n = snprintf(s, sizeof s, "\xfa{\"kept\": %s, \"p\": %d}", good ? "true" : "false", to);
+    say(p, (u8 *)s, n);
+}
+
 /* ---- one frame of a page. The size of the answer or -1, and in w what the others have to know (w[0] = 0: nothing) */
 static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     u8 f[64];
@@ -556,13 +774,22 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     }
     if (p && f[1] == 8 && f[2] == 1) p->shaky = false; /* it reads the preset again: from here on it knows what is there */
     if (p && p->shaky && opens(f)) return -1;
+    if (f[1] == 0x3F && f[2] > 1) { /* the other way */
+        int d = reg(0xFFE0);
+        if (d < 0) return -1;
+        f[2] = !d;
+        seal(f);
+    }
+    if (f[1] == 0x3F && f[2]) dirac_is(false);
     if (to_flash(f)) soil();
     int n = f[1] == 0x25 ? change(f, rep) : ask(f, rep);
     if (f[1] == 5 && f[2] == 0xFF && f[3] == 0xD8 && n > 4 && (rep[4] & 3) != preset) {
         if (preset >= 0) unsaved.n = undo.n = 0; /* changed at the knob or the remote: the DSP has loaded the flash of the new one */
         preset = rep[4] & 3;
+        again(0);
         finish();
     }
+    if (f[1] == 5 && f[2] == 0xFF && f[3] == 0xE0 && n > 4) dirac_is(!rep[4]); /* the remote can change it too */
     if (reads(f[1])) return n;
     if (n < 0) doubt = true;
     if (n < 0 || (bound(f) && !(n == 1 && rep[0] == 1))) {
@@ -576,6 +803,11 @@ static int one(const u8 *in, Page *p, u8 *rep, u8 *w) {
     if (!saved(f, rep, n)) { doubt = true; return n; } /* nothing was written, nor plays: what was waiting to be saved goes on waiting */
     wrote(f);
     if (f[1] == 0x25) finish();
+    if (f[1] == 0x3F && !f[2]) dirac_is(true);
+    if (f[1] == 0x13 && !(f[2] & 0x20)) { /* other filters, or other inputs for the crossed channels: is it still one of the two sets? */
+        int a = f[3] << 8 | f[4];
+        if (a + words(f) > NW || (xtc > NONE && a < 232 && a + words(f) > 16 && crossed(a, words(f)))) again(1500);
+    }
     memcpy(w, f, f[0] + 1);
     return n;
 }
@@ -702,6 +934,7 @@ static void ended(void) { /* what was only playing may be gone when it is back, 
     open_ = late = doubt = false;
     unsaved.n = undo.n = 0;
     preset = target = -1;
+    again(0);
     for (int i = 0; i < 16; i++) if (!strcmp(notes[i], "lis")) { free(note[i]); note[i] = NULL; notes[i][0] = 0; }
 }
 static void lost(void) {
@@ -752,6 +985,7 @@ static void welcome(Page *p) {
     if (preset < 0) one(F(5, 5, 0xFF, 0xD8, 1), p, r, w);
     save_pending(false);
     for (int i = 0; i < 16 && open_; i++) if (note[i]) say(p, note[i]->d, note[i]->n);
+    if (open_ && xtc > NONE) tell_xtc(p, NULL);
 }
 static void work(Page *p, Msg *m) {
     u8 rep[64], w[64];
@@ -769,6 +1003,10 @@ static void work(Page *p, Msg *m) {
     else if (d[0] == 0xFC) { if (m->n > 3) parcel(p, d, m->n); }
     else if (d[0] == 0xF8) { if (m->n == 3) set_volume(p, d[1], d[2]); }
     else if (d[0] == 0xFD) note_in(p, d, m->n);
+    else if (d[0] == 0xFA) {
+        if (m->n == 4 && d[1] == 1) switch_xtc(p, d[2], d[3]);
+        else if (m->n > 2 && d[1] == 2 && !p->online) keep_pair(p, d[2], d + 3, m->n - 3);
+    }
     else if (d[0] < 0xF0) for (int i = 0; (f = frame(d, m->n, &i));) {
         int n = one(f, p, rep, w);
         if (n > 0) say(p, rep, n);
@@ -846,6 +1084,7 @@ static void *run(void *x) {
             else if (!open_ && !p->told) there(p, false);
         }
         if (open_ && target >= 0 && now >= step) ramp();
+        if (open_ && !m && some && preset >= 0 && xtc == ASK && now >= xtc_at) look();
         for (u8 r[64]; open_ && !m;) { /* nobody asked, but the DSP may have something to say */
             int g = p_usb_get(r, 0);
             if (g < 0) lost();

@@ -65,4 +65,5 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_sub.py` | The subwoofers in the drawing of the car (read) |
 | `t_two.py` | Two pages changing things at the same time (`DIFFERENT` lines are faults) |
 | `t_update.py` | The update of the ESP32 from the page: the bar, the restart, a wrong password or file. With a stand-in for the device |
+| `t_xtc.py` | Crosstalk cancelling: the two sets of filters kept by the two bridges, the XTC key, the power cut at any moment, the knob half way, a DSP that refuses, Dirac off. Needs the same as `t_esp.py` |
 | `t_usb.py` | The USB link follows the pages, and saves before it closes |

@@ -35,7 +35,6 @@ const fresh = () => ({
   guard: 2000,
   tab: 'listen',
   vu: [0, 1],
-  vur: 0,
   ch: -1,
   sect: 'xo',
   band: 0,
@@ -470,6 +469,7 @@ function open_(url) {
     else if (u[0] === 254) echo(u.subarray(1));
     else if (u[0] === 253) noted(u.subarray(1));
     else if (u[0] === 248) volume(u);
+    else if (u[0] === 250) crosstalk(u.subarray(1));
     else rx(u);
   };
   w.onclose = e => closed(w, e.code);
@@ -501,6 +501,8 @@ function begin() {
   missed = false;
   hush = false;
   after = null;
+  xt = null;
+  xtB = false;
   volF = 0;
   volT = null;
   lsM = [];
@@ -1015,6 +1017,26 @@ let again_ = false, // read once more when the reading under way ends
   lsS = '',
   lsM = []; // solo notes sent and not back yet: the bridge returns every note to everyone, in one order
 const lisV = () => [S.p, [...so].sort((x, y) => x - y), [...nq].sort((x, y) => x - y)];
+// Crosstalk cancelling. The bridge keeps two sets of filters for a preset that has it, and says which one the DSP has (FA, JSON): p, and if there is a
+// pair, on, t (which pair) and d (the two channels of the sides and the two crossed). Changing is work of the bridge: FA, 1, preset, on
+let xt = null, // the last that it said
+  xtB = false; // asked to change, not answered yet
+const xtP = () => (live() && dev && xt?.p === S.p && typeof xt.on === 'boolean' ? xt : null),
+  // Which filters these are, for who keeps a drawing of them. null: not known yet
+  xtK = () => (xt?.p === S.p ? (typeof xt.on === 'boolean' ? xt.t + (xt.on ? '+' : '-') : '') : null);
+function crosstalk(u) {
+  let m;
+  try {
+    m = JSON.parse(new TextDecoder().decode(u));
+  } catch {
+    return;
+  }
+  if (typeof m.p !== 'number' || 'kept' in m) return;
+  xt = m;
+  xtB = false;
+  if (m.why) toast(m.why);
+  softR();
+}
 // Saving, Pause and Limits are the same on every page. The bridge passes them on, and the newest wins: a page that was away with newer ones says so
 let setR = false;
 const pubS = () => note('set', { hold: S.hold, nap: S.nap, cap: S.cap, guard: S.guard, t: S.setT });
@@ -1253,7 +1275,7 @@ const meaP = () => (S.mea[S.p]?.c ? S.mea[S.p] : null),
   // par 2: worked out with the biquads after the FIR. The ones kept by older versions are wrong
   dflP = () => {
     const F = S.dfl[S.p];
-    return F?.par === 2 && (!dsN[S.p] || !live() || F.k === sKey(S.p)) ? F : null;
+    return F?.par === 2 && (!dsN[S.p] || !live() || (F.k === sKey(S.p) && (xtK() === null || (F.x ?? '') === xtK()))) ? F : null;
   };
 function setMeas(p, v) {
   S.mea[p] = { t: Date.now(), ...v };
@@ -1270,7 +1292,7 @@ function autoD() {
   if (!dses[p] || dses[p].odd) return;
   const F = dflP(),
     D = useD(),
-    w = k + p + D;
+    w = k + p + D + xtK();
   if (dfT !== w && !(F && D.every(d => F.k === k && F.r.includes(d))) && Date.now() > dfZ) {
     dfT = w;
     return void dread();
@@ -1295,8 +1317,9 @@ const rqs = async l => {
 async function dread() {
   const p = S.p,
     k = sKey(p),
+    x = xtK(),
     D = useD(),
-    R = { k, par: 2, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
+    R = { k, x, par: 2, r: D, v: Array(8).fill(null), g: Array(8).fill(null), d: Array(8).fill(null) };
   let n = 0,
     all = D.length * 62;
   dfP = 0;
@@ -1354,7 +1377,7 @@ async function dread() {
     }
     // All of it is read for the preset in use: make sure the knob did not change it meanwhile
     const [u] = await rqs([rd(0xffd8, 1)]);
-    if ((u[4] & 3) !== p || S.p !== p) throw Error('');
+    if ((u[4] & 3) !== p || S.p !== p || (x !== null && xtK() !== x)) throw Error('');
     S.dfl[p] = R;
     save();
   } catch (x) {

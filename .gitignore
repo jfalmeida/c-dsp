@@ -28,3 +28,5 @@ esp32/build/
 esp32/sdkconfig
 esp32/host/bridge
 esp32/build-emu/
+# crosstalk cancelling: the filters of the presets
+pairs/

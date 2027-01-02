@@ -46,7 +46,7 @@ function sway(t) {
       i = S.vu[k],
       fake = bas[680 + i] + 9 * Math.abs(Math.sin(now * 3.4 + k * 0.3)) ** 5 - 6 + 3 * Math.sin(now * 1.3 + k),
       raw = live() ? lvl[680 + i] : lost ? -120 : fake,
-      d = Number.isFinite(raw) ? raw + S.vur : -120,
+      d = Number.isFinite(raw) ? raw : -120,
       to = clamp(deg(clamp(d, -120, 6)), -37, 35);
     for (let j = 0; j < 4; j++) {
       n.s += ((to - n.x) * 169 - n.s * 21) * (dt / 4);
@@ -181,7 +181,7 @@ const A = {
     $('#ff input')?.focus();
   },
   go(d) {
-    S[d.k] = d.k === 'dst' || d.k === 'vur' ? +d.v : d.v;
+    S[d.k] = d.k === 'dst' ? +d.v : d.v;
     toast('');
     if (d.k === 'tab') {
       $('#view').scrollTop = 0;
@@ -323,6 +323,15 @@ const A = {
   },
   vufull() {
     vuf = !vuf;
+    render();
+  },
+  xtc() {
+    const x = xtP();
+    if (!x || xtB || !S.dirac) return;
+    if (pend) sync0();
+    xtB = true;
+    q.push(Object.assign(Uint8Array.from([250, 1, S.p, +!x.on]), { raw: true })); // in the same line as the writes
+    pump();
     render();
   },
   vuin(d) {
@@ -859,8 +868,8 @@ for (const x of ['pointerup', 'pointercancel'])
 let bar = null;
 // The knob of Meters turns with the finger, from where it is, and the volume only goes to the DSP when it is let go. Touching it moves nothing.
 // near: too close to the middle, where a small movement would be a big turn
-const kang = e => {
-  const b = $('#vuk').getBoundingClientRect(),
+const kang = (e, k = '#vuk') => {
+  const b = $(k).getBoundingClientRect(),
     x = e.clientX - b.left - b.width / 2,
     y = e.clientY - b.top - b.height / 2;
   return { a: (Math.atan2(y, x) * 180) / Math.PI, near: Math.hypot(x, y) < b.width * 0.12 };
@@ -894,6 +903,35 @@ for (const x of ['pointerup', 'pointercancel'])
       r.dispatchEvent(new Event('input', { bubbles: true }));
     }
     knob();
+  });
+// The one on the left does the same with the presets: it stops at the nearest one, and changes to it when it is let go
+let kp = null;
+document.addEventListener('pointerdown', e => {
+  if (kn || kp || !e.target.closest?.('#vup') || e.button || stop()) return;
+  e.preventDefault();
+  const k = kang(e, '#vup');
+  kp = { a: k.near ? null : k.a, d: pdeg(S.p), p: S.p, id: e.pointerId };
+});
+const near = d => clamp(Math.round((d - pdeg(0)) / 40), 0, 3);
+function pknob(d, i) {
+  $('#vup')?.style.setProperty('--a', d.toFixed(1) + 'deg');
+  document.querySelectorAll('.nb').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === i));
+}
+document.addEventListener('pointermove', e => {
+  if (!kp || e.pointerId !== kp.id || !$('#vup')) return;
+  const k = kang(e, '#vup');
+  if (k.near) return (kp.a = null);
+  if (kp.a !== null) kp.d = clamp(kp.d + ((k.a - kp.a + 540) % 360) - 180, pdeg(0), pdeg(3));
+  kp.a = k.a;
+  pknob(kp.d, near(kp.d));
+});
+for (const x of ['pointerup', 'pointercancel'])
+  document.addEventListener(x, e => {
+    if (!kp || e.pointerId !== kp.id) return;
+    const { d, p } = kp;
+    kp = null;
+    pknob(pdeg(S.p), S.p);
+    if (x === 'pointerup' && p === S.p && near(d) !== p && $('#vup') && !stop()) A.preset({ i: near(d) }); // p: another page may have changed it meanwhile
   });
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('.trk');
@@ -940,6 +978,7 @@ document.addEventListener(
   { passive: false },
 );
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && vuf && S.tab === 'meters') return A.vufull();
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('g.spk')) {
     e.preventDefault();
     return A.ch(e.target.closest('g.spk').dataset);
@@ -964,7 +1003,7 @@ function boot(h) {
   S.tab = { drive: 'listen', outs: 'tune' }[S.tab] || S.tab;
   if (!V[S.tab] || S.tab === 'one') S.tab = 'listen';
   if (!Array.isArray(S.vu) || S.vu.length !== 2) S.vu = [0, 1];
-  if (![0, 10, 20].includes(S.vur)) S.vur = 0;
+  delete S.vur;
   if (!['xo', 'eq', 'lev', 'comp'].includes(S.sect)) S.sect = 'xo';
   nbs.clear();
   S.dist = false;

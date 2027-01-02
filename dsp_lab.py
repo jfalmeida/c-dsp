@@ -17,6 +17,7 @@ LOGS = os.path.join(HERE, "logs")
 LEARNED = os.path.join(HERE, "learned.json")
 COPIES = os.path.join(HERE, "copies.json")
 STATE = os.path.join(HERE, "fake_state.json")
+PAIRS = os.environ.get("DSP_LAB_PAIRS") or os.path.join(HERE, "pairs")  # crosstalk cancelling: the two sets of filters of each preset
 HELPER = "Contents/Resources/add/MiniDSP_47/MiniDSP.app/Contents/MacOS/MiniDsp"  # 47 is the USB product of the C-DSP 8x12 DL. The one in add/MiniDSP.app looks for another device
 TUNNEL = os.environ.get("DSP_LAB_TUNNEL") or os.path.join(HERE, "tunnel.json")
 PORT = 5333
@@ -162,6 +163,8 @@ APP = (0x05, 0x08, 0x14, 0x31, 0x38, 0x39, 0x3D, 0x04, 0x13, 0x17, 0x19, 0x25, 0
 #   1  answers at once, and the main loop loads the preset half a second after the last one asked for. It cannot say if that failed
 #   2  loads the preset and answers when it is done, after about 2.4 s: 02 AB, or FF if it failed. Dirac Live sends it once, at the end
 LOAD = 2
+SETTLE = 0.02  # s muted after the last filter: the 640 values of the FIR are 13.3 ms of sound
+RING = 0.2  # s muted after the last biquad: what the old ones left ringing in the bass is then 31 dB or more below the music [calculated]
 
 SHORT = {0x05: 5, 0x08: 4, 0x14: 5, 0x38: 4, 0x3D: 6, 0x04: 5, 0x13: 9, 0x19: 5, 0x30: 27}  # sizes without which a frame makes no sense
 
@@ -389,8 +392,7 @@ class Fake:
         """One byte of the flash, for command 3D."""
         slot, off = (x - 0x100000) >> 16, ((x - 0x100000) & 0xFFFF) - 7
         if 0 <= slot < 4 and off >= 0:
-            words = self.sets[slot] if off // 4 < NWORDS else self.dirac(slot)
-            return words.get(off // 4, b"\0\0\0\0")[off % 4]
+            return (self.sets[slot].get(off // 4) or (self.dirac(slot).get(off // 4) if off // 4 >= NWORDS else None) or b"\0\0\0\0")[off % 4]
         return self.big.get(x, 0)
 
     def save(self):
@@ -417,7 +419,7 @@ class Fake:
         return b""
 
     def word(self, a):
-        return self.ram.get(a) or self.sets[self.play].get(a, b"\0\0\0\0")
+        return self.ram.get(a) or self.sets[self.play].get(a) or (self.dirac(self.play).get(a) if a >= NWORDS else None) or b"\0\0\0\0"
 
     def put(self, flag, a, v):
         """Bit 40 of the first address byte: flash only. Bit 20: working memory only. Read in the firmware, not yet seen on a real DSP."""
@@ -911,6 +913,8 @@ class Page:
         await asyncio.shield(hub.flush())
         for d in list(hub.notes.values()):  # what the pages told each other and is not in the DSP, such as who is on solo
             self.send(d)
+        if hub.xtc:
+            hub.tell_xtc(self.send)
         self.ready = True
         while True:
             d = await self.q.get()
@@ -950,6 +954,50 @@ class Page:
         self.task = asyncio.ensure_future(self.run())
 
 
+# ---------- Crosstalk cancelling: the same as in esp32/main/hub.c, where it is explained ----------
+class Pair:
+    """The two sets of filters of a preset: without the cancelling and with it. ValueError if they do not make sense."""
+    def __init__(self, b):
+        self.raw, self.t, self.runs, gates = b, int.from_bytes(b[5:9], "little"), [], False
+        self.side, self.cross = tuple(b[1:3]), tuple(b[3:5])
+        if not 9 < len(b) <= 20000 or b[0] != 1 or max(b[1:5]) > 7 or len(set(b[1:5])) < 4:
+            raise ValueError("not a pair")
+        i = 9
+        while i < len(b):
+            a, n = int.from_bytes(b[i:i + 2], "big"), int.from_bytes(b[i + 2:i + 4], "big")
+            off, on = b[i + 4:i + 4 + 4 * n], b[i + 4 + 4 * n:i + 4 + 8 * n]
+            if not n or len(on) < 4 * n or gates and a >= NWORDS:
+                raise ValueError("cut short, or out of order")
+            for j in range(2 * n):
+                self.value(a + j % n, (off + on)[4 * j:4 * j + 4])
+            gates = gates or a < NWORDS
+            self.runs.append((a, off, on))
+            i += 4 + 8 * n
+        if not gates or self.runs[0][0] < NWORDS:
+            raise ValueError("a part is missing")
+
+    def value(self, a, v):
+        n, x = int.from_bytes(v, "little"), struct.unpack("<f", v)[0]
+        if a < NWORDS:
+            kind, d = divmod(a - 16, 72)
+            good = 0 <= kind < 3 and d % 8 in self.cross and (n in (1, 2) if kind == 0 else n < 2 if kind == 2 else abs(x) < 100)
+        else:
+            c, o = divmod(a - NWORDS, 833)
+            good = c in self.side and (o in (3, 6) or o > 42) and (n <= 960 if o == 6 else abs(x) < 100)
+        if not good:
+            raise ValueError("value %d" % a)
+
+    def touches(self, a, n):
+        return any(k >= NWORDS or 16 <= k < 232 and (k - 16) % 8 in self.cross for k in range(a, a + n))
+
+    def frames(self, on, flag, gates=False):
+        """Closing goes first, opening goes last."""
+        for a, off, yes in sorted(self.runs, key=lambda x: (x[0] < NWORDS) == on):
+            v = yes if on else off
+            for j in range(0, len(v) if a < NWORDS or not gates else 0, 56):
+                yield seal([5 + len(v[j:j + 56]), 0x13, flag, *(a + j // 4).to_bytes(2, "big"), *v[j:j + 56]])
+
+
 # ---------- Hub: the plugin over TCP, the app over WebSocket ----------
 class Hub:
     def __init__(self, dsp, write, cap):
@@ -966,6 +1014,8 @@ class Hub:
         self.projects = Projects(None)
         self.turn = asyncio.Lock()  # one page at a time: a batch is not mixed with the frames of another page
         self.locals, self.tunnel, self.dirac = set(), Tunnel(self), Dirac(self)
+        self.xtc, self.xtc_at, self.pair, self.closed = None, 0, None, False  # crosstalk cancelling: None (not looked at yet), "", "off" or "on"; when to look; the two sets; closed because Dirac is off
+        self.looking, self.rang = None, 0
         self.shaky = set()  # pages with a write that did not get there, until they read the preset again: they can make no output play
         os.makedirs(LOGS, exist_ok=True)
         for old in sorted(glob.glob(os.path.join(LOGS, "*.jsonl")))[:-20]:
@@ -989,6 +1039,7 @@ class Hub:
                     print("usb     on")
                     await self.dirac.hush()
                     await self.true_preset()
+                    self.looking = asyncio.ensure_future(self.look())
         finally:
             self.coming -= 1
 
@@ -1041,6 +1092,196 @@ class Hub:
         self.is_open, self.unsaved, self.undo, self.preset, self.target, self.seen, self.doubt = False, {}, {}, None, None, {}, False
         self.places, self.fill = {}, None
         self.notes.pop("lis", None)
+        self.again(0)
+
+    # Crosstalk cancelling. See esp32/main/hub.c
+    def again(self, wait):
+        self.xtc, self.xtc_at, self.closed = None, time.time() + wait, False
+
+    def pair_file(self, k, p):
+        return os.path.join(PAIRS, "%s%d" % (k, p))
+
+    def keep(self, k, p, b):
+        try:
+            if b:
+                os.makedirs(PAIRS, exist_ok=True)
+                with open(self.pair_file(k, p), "wb") as f:
+                    f.write(b)
+            elif os.path.exists(self.pair_file(k, p)):
+                os.remove(self.pair_file(k, p))
+            return True
+        except OSError:
+            return False
+
+    def kept(self, k, p):
+        try:
+            with open(self.pair_file(k, p), "rb") as f:
+                return f.read()
+        except OSError:
+            return b""
+
+    def tell_xtc(self, to=None, why=None):
+        d = {"p": self.preset}
+        if self.xtc:
+            d.update(on=self.xtc == "on", t=self.pair.t, d=[*self.pair.side, *self.pair.cross])
+        if why:
+            d["why"] = why
+        for send in [to] if to else list(self.apps):
+            send(b"\xfa" + json.dumps(d).encode())
+
+    async def reg(self, a):
+        r = await self.dsp.request(seal([5, 5, a >> 8, a & 255, 1]))
+        return r[4] if r and len(r) > 4 else None
+
+    async def still(self):
+        """The knob or the remote may have changed the preset."""
+        p = await self.reg(0xFFD8)
+        return p is not None and p & 3 == self.preset
+
+    async def put_set(self, on, flag, gates=False):
+        for f in self.pair.frames(on, flag, gates):
+            self.soil(f)
+            for _ in range(3):
+                if flag & 0x40 and not await self.still():  # a write to the flash goes to the preset in use, whichever it is
+                    return False
+                if saved(f, await self.dsp.request(f)):
+                    a = (f[3] << 8 | f[4]) - NWORDS
+                    if a >= 0 and a % 833 + (f[0] - 5) // 4 > 683:
+                        self.rang = time.time()
+                    break
+            else:
+                self.note("lab", f, None, "crosstalk cancelling: not taken")
+                return False
+        return True
+
+    async def dirac_is(self, on):
+        """With Dirac off its channels let everything through, and the crossed ones would play each side in the speakers of the other. So they close."""
+        if self.xtc == "on" and self.closed == on and await self.put_set(on, 0xA0, True):
+            self.closed = not on
+
+    async def stamp_of(self, p):
+        r = await self.dsp.request(seal([5, 5, 0xFF, 0xC8 + 4 * p, 4]))
+        return r[4:8] if r and len(r) >= 8 else None
+
+    async def settle(self, on):
+        """What plays has it already: now the flash, the stamp, and the other pages."""
+        if not await self.put_set(on, 0x40):
+            return False
+        done = [f for f in self.pair.frames(on, 0x80, True)] + [seal([8, 4, 0xFF, 0xC8 + 4 * self.preset, *os.urandom(4)])]
+        good = await self.sure(done[-1])
+        for f in done if good else done[:-1]:
+            self.wrote(f)
+        self.tell(done if good else done[:-1], None)
+        return bool(good)
+
+    async def compare(self):
+        """Which set does the flash have? None: no answer."""
+        same = ["off", "on"]
+        for a, *sets in self.pair.runs:
+            r = await self.dsp.request(seal([4, 0x38, a >> 8, a & 255]))
+            if not r or len(r) < 7:
+                return None
+            at = int.from_bytes(r[4:7], "big")
+            for j in range(0, len(sets[0]), 56):
+                n = len(sets[0][j:j + 56])
+                r = await self.dsp.request(seal([6, 0x3D, *(at + j).to_bytes(3, "big"), n]))
+                if not r or len(r) < 5 + n:
+                    return None
+                same = [k for k in same if sets[k == "on"][j:j + n] == r[5:5 + n]]
+                if not same:
+                    return ""
+        return same[-1]
+
+    async def look(self):
+        """Runs while the USB is in use, and looks when there is a preset that was not looked at."""
+        while self.is_open:
+            await asyncio.sleep(0.1)
+            if self.xtc is not None or self.preset is None or time.time() < self.xtc_at or not self.apps:
+                continue
+            async with self.turn:
+                if self.xtc is None and self.preset is not None and time.time() >= self.xtc_at and self.is_open:
+                    await self.look_now()
+
+    async def look_now(self):
+        if not await self.still():
+            return self.again(0.5)
+        p, self.xtc, self.closed = self.preset, "", False
+        try:
+            self.pair = Pair(self.kept("x", p))
+        except (ValueError, IndexError):
+            self.pair = None
+            return self.tell_xtc()
+        was, y = await self.compare(), self.kept("y", p)
+        if was is not None and len(y) == 6 and not self.ro():
+            if await self.stamp_of(p) == y[:4]:  # it was cut half way: all of it again
+                good = await self.put_set(bool(y[4]), 0xA0) and await self.settle(bool(y[4]))
+                if good and y[5]:
+                    good = await self.sure(seal([3, 0x17, 0]))
+                print("usb     a change of crosstalk cancelling cut half way: " + ("finished" if good else "not finished yet"))
+                was = ("on" if y[4] else "off") if good else None
+            if was is not None:
+                self.keep("y", p, b"")
+        if was is None:
+            return self.again(5)
+        self.xtc = was
+        d = await self.reg(0xFFE0)
+        if d is not None and not self.ro():
+            self.closed = not d  # written anyway: nobody knows how the crossed ones were left
+            await self.dirac_is(not d)
+        self.tell_xtc()
+
+    async def switch(self, d, send):
+        """FA 01 preset on, from a page. Muted while the filters change. What plays changes first and the flash after, with the sound back."""
+        async with self.turn:
+            on = bool(d[3])
+            if d[2] != self.preset or not self.xtc:
+                return self.tell_xtc(send, "This preset has no crosstalk cancelling ready.")
+            if self.ro():
+                return self.tell_xtc(send, "This bench only reads.")
+            if on == (self.xtc == "on"):
+                return self.tell_xtc(send)
+            off, m = await self.reg(0xFFE0), await self.reg(0xFFDB)
+            if off:
+                return self.tell_xtc(send, "Dirac is off.")
+            await self.save_pending(False)
+            stamp = await self.stamp_of(self.preset)
+            if off is None or m is None or not stamp or not await self.still():
+                return self.tell_xtc(send, "The DSP did not answer.")
+            self.keep("y", self.preset, bytes([*stamp, on, not m]))
+            good = (m or await self.sure(seal([3, 0x17, 1]))) and await self.put_set(on, 0xA0)
+            p = await self.reg(0xFFD8)
+            if not good or p is None or p & 3 != self.preset:  # back to what the flash has, of the preset it is on now
+                print("usb     crosstalk cancelling did not change: " + ("the preset was changed meanwhile" if good else "the DSP did not take a filter"))
+                r = await self.sure(seal([4, 0x25, self.preset if p is None else p & 3, LOAD]))
+                if not r or r == b"\xff":
+                    return self.again(5)
+                self.keep("y", self.preset, b"")
+                if not m:
+                    await self.sure(seal([3, 0x17, 0]))
+                return self.tell_xtc(None, "The DSP did not take the filters. It plays what it had.")
+            await asyncio.sleep(max(SETTLE, self.rang + RING - time.time()))
+            good = m or await self.sure(seal([3, 0x17, 0]))
+            self.xtc, self.closed = "on" if on else "off", False
+            self.tell_xtc()
+            if good and await self.settle(on):
+                return self.keep("y", self.preset, b"")
+            print("usb     crosstalk cancelling plays, but is not all saved yet")
+            self.again(5)
+
+    async def keep_pair(self, d, send):
+        """FA 02 preset, and a pair, from a program on the local network. Without the pair: forget it."""
+        async with self.turn:
+            p, b = d[2], d[3:]
+            try:
+                good = p < 4 and bool(not b or Pair(b))
+            except (ValueError, IndexError):
+                good = False
+            if good:
+                self.keep("y", p, b"")
+                good = self.keep("x", p, b)
+                if p == self.preset:
+                    self.again(0)
+        send(b"\xfa" + json.dumps({"kept": good, "p": p}).encode())
 
     # What is still to be saved. A change plays at once and goes to the flash a few seconds later, and the page that made it may be gone by then.
     # So each page tells (note "sav") which writes would save its changes (f) and which would take out its solo or "no EQ" (u). The bridge keeps
@@ -1220,7 +1461,9 @@ class Hub:
                 del self.copies[self.preset]
             elif x:
                 v = f[7:-1] if c == 0x30 else f[5:-1]
-                if a + len(v) // 4 > 1976 or len(v) % 4:
+                if a >= NWORDS:
+                    pass  # a filter of Dirac: not in the copy
+                elif a + len(v) // 4 > 1976 or len(v) % 4:
                     del self.copies[self.preset]
                 else:
                     x["b"][1][7 + 4 * a:7 + 4 * a + len(v)] = v
@@ -1244,6 +1487,7 @@ class Hub:
         elif f[1] in (0x25, 0x12, 0x07, 0x03, 0x02):
             self.unsaved, self.undo, self.doubt = {}, {}, False
             self.preset = f[2] & 3 if f[1] == 0x25 else self.preset
+            self.again(0)
 
     async def sure(self, f):
         """One of our own frames, with the turn taken. Tries three times."""
@@ -1353,6 +1597,13 @@ class Hub:
             return None, None
         if who == "plugin" and is_write(f) and f[1] in (0x13, 0x30, 0x19):
             self.copies, self.fill = {}, None
+        if f[1] == 0x3F and f[2] > 1 and who != "plugin":  # the other way
+            x = await self.reg(0xFFE0)
+            if x is None:
+                return None, None
+            f = seal([3, 0x3F, not x])
+        if f[1] == 0x3F and f[2]:
+            await self.dirac_is(False)
         self.soil(f)
         rep = await self.dsp.request(f)
         if f[1] == 0x25 and f[3] == LOAD and rep == b"\xff":  # it could not load it. Once more, and if not, nobody knows what plays
@@ -1368,6 +1619,9 @@ class Hub:
             if self.preset is not None:  # changed at the knob or the remote: the DSP has loaded the flash of the new one
                 self.unsaved, self.undo = {}, {}
             self.preset = rep[4] & 3
+            self.again(0)
+        if f[1] == 5 and f[2:4] == b"\xff\xe0" and rep and len(rep) > 4 and not self.ro():
+            await self.dirac_is(not rep[4])  # the remote can change it too
         if not is_write(f):
             return rep, None
         if rep is None or f[1] in (0x13, 0x30, 0x19, 0x04) and rep != b"\1":  # not known what the flash holds now
@@ -1382,6 +1636,12 @@ class Hub:
             self.doubt = True  # nothing was written, nor plays: what was waiting to be saved goes on waiting
             return rep, None
         self.wrote(f)
+        if f[1] == 0x3F and not f[2]:
+            await self.dirac_is(True)
+        if f[1] == 0x13 and not f[2] & 0x20:  # other filters, or other inputs for the crossed channels: is it still one of the two sets?
+            a, n = f[3] << 8 | f[4], (f[0] - 5) // 4
+            if a + n > NWORDS or self.xtc and self.pair.touches(a, n):
+                self.again(1.5)
         return rep, f
 
     def tell(self, fs, send):
@@ -1524,6 +1784,11 @@ class Hub:
             await self.batch(who, d, send)
         elif c == 0xF8 and len(d) == 3:
             await self.set_volume(who, d, send)
+        elif c == 0xFA and len(d) > 2:
+            if d[1] == 1 and len(d) == 4:
+                await self.switch(d, send)
+            elif d[1] == 2 and who == "app":
+                await self.keep_pair(d, send)
         elif c == 0xFD:  # a note from one page to the others: keep the last of each kind and pass it on, never to the DSP
             try:
                 m = json.loads(d[1:].decode())

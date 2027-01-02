@@ -1794,6 +1794,29 @@ a.b {
 .full #vu {
   max-width: calc((100vh - 32px) * 1.562);
 }
+/* In the corner of the page, and not on the amplifier */
+.ful {
+  position: fixed;
+  z-index: 2;
+  top: 76px;
+  right: 12px;
+  display: grid;
+  place-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: #a9adb3;
+}
+.full .ful {
+  top: 12px;
+}
+.ful svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
 .amp {
   --u: calc(100cqw / 1112);
   position: relative;
@@ -1932,9 +1955,6 @@ a.b {
   border-radius: 9px;
   background: #e6e9ed;
 }
-.rk {
-  cursor: pointer;
-}
 .rk > i::after {
   left: 48.3%;
   top: 14%;
@@ -1959,6 +1979,19 @@ a.b {
   line-height: 1;
   font-weight: 600;
   color: #2c9f35;
+  background: #0b0c0b;
+  box-shadow:
+    inset 0 0 0 1px #ffffff14,
+    0 1px 0 #ffffff1f;
+}
+/* Around the left knob, whose mark points at the one in use */
+.key.nb {
+  font-size: calc(18 * var(--u));
+  background: none;
+  box-shadow: none;
+}
+.key.nb i {
+  display: none;
 }
 .key i {
   width: calc(18 * var(--u));
@@ -1973,18 +2006,8 @@ a.b {
   background: #5cf25a;
   box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) #1fa01c;
 }
-.key:not([data-k]) {
-  background: #0b0c0b;
-  box-shadow:
-    inset 0 0 0 1px #ffffff14,
-    0 1px 0 #ffffff1f;
-}
-/* Around the left knob, whose mark points at the one chosen */
-.key[data-k] {
-  font-size: calc(16 * var(--u));
-}
-.key[data-k] i {
-  display: none;
+.key:disabled {
+  opacity: 0.45;
 }
 /* A phone held upright: the buttons go below the picture, at the size of a finger. Full turns the amplifier on its side */
 @media (max-width: 760px) and (orientation: portrait) {
@@ -2014,6 +2037,9 @@ a.b {
     border-radius: 8px;
     font-size: 18px;
     background: #1b1d20;
+  }
+  #app:not(.full) [data-a='xtc'] {
+    grid-column: 1/-1;
   }
   #app:not(.full) .key i {
     display: block;

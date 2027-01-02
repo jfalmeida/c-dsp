@@ -2,7 +2,7 @@
 
 An ESP32-S3 (N16R8: 16 MB of flash, 8 MB of PSRAM) between the browser and the USB port of the C-DSP. It serves the app, keeps the copies of the presets, limits the volume, and connects to the server for online access. It does what `dsp_lab.py real --write` does on a computer, without the official plugin.
 
-**State, 31 December 2026: version 0.3.2 runs on a real board, with the DSP.**
+**State, 31 December 2026: version 0.3.2 runs on a real board, with the DSP.** Version 0.4.0, of 2 January 2027, keeps the two sets of filters of the crosstalk cancelling (`docs/usb-protocol.md`). It was only tested on a computer, and is not on the board yet.
 
 - Tried on a board: the start, the PSRAM with its error correction, its own network for the first set-up, joining the hotspot of a phone (4 to 13 seconds) and finding it again, the app, the log over Wi-Fi, reading and writing the DSP, one hour without a restart, the hotspot gone for five minutes and back, an update over Wi-Fi, the online access.
 - Still to be tried on a board: days of use, Dirac mode, the reset with the button.
