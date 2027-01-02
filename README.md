@@ -2,7 +2,7 @@
 
 A web app to control a miniDSP C-DSP 8x12 DL from a browser, made for a car touchscreen and a phone. It does what the official plugin does for day-to-day tuning (levels, delays, crossovers, EQ, routing, presets, volume) and reads the tuning back from the DSP, so there is no "synchronize" step.
 
-This is a personal project. It is not made or supported by miniDSP.
+This is a personal project. It is not made or supported by miniDSP, Dirac or McIntosh.
 
 ## Status
 
@@ -68,6 +68,7 @@ A perfboard with a 12 V converter for the DSP, an isolated 5 V converter for the
 - On the ESP32, a save cut short by the power is finished when it comes back, unless something newer was saved since or another program changed the preset.
 - The bridge passes each write on to the other pages, so every open page follows.
 - Names, speaker types and pairings are not in the DSP. The bridge keeps them as notes and gives them to each page that connects.
+- The Meters page shows two inputs of the DSP on the needles of an amplifier, a McIntosh MC462. Tap a dial to choose its input. The left knob sets the top of the scale (0, -10 or -20 dB), the right one is the volume, which changes when it is let go, and the Power Guard light comes on when an input is within 1 dB of full scale.
 - "Measure with Dirac Live", on the Dirac page, gives the DSP to the official Dirac programs on the Mac (`dirac/`) and takes it back when they end. It needs the official plugin, Dirac Live, a valid licence and the command line tools of Apple. Nothing of the licence or of Dirac is changed.
 - The Dirac page shows, for the preset in use, what the microphone measured, the filter Dirac Live left in the DSP and the expected result (the two added). It fills itself. With the filter come the gain and the delay the calibration gave to each channel.
 - The measurement is not in the DSP. The bench looks for it in the Dirac Live projects of the computer (`--dirac`, default `~/Dirac/projects`, read only), or a `.liveproject` is opened by hand. Only the averages are kept, and the open pages share them.
