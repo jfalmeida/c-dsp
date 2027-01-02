@@ -15,7 +15,8 @@ def ok(t, x, *m):
 W = lambda b: b[3] << 8 | b[4]
 class Usb:
     """The simulated DSP on the USB. die: the power goes after that many writes of filters. refuse: writes to these addresses are not taken."""
-    def __init__(self): self.d = Fake(); self.w = None; self.die = None; self.knob = 0; self.refuse = range(0); self.got = []; self.on_death = None
+    def __init__(self): self.d = Fake(); self.w = None; self.die = None; self.knob = 0; self.deaf = 0; self.refuse = range(0); self.got = []; self.on_death = None
+    def turn(self, p): self.d.mem[0xFFD8] = p; self.d.play = p; self.d.ram = {**self.d.dirac(p), **self.d.sets[p]}   # the knob: another preset, and what was in its flash plays
     async def serve(self, r, w):
         await r.readline()
         if self.w: w.write(b'NO\n'); return w.close()
@@ -25,10 +26,11 @@ class Usb:
                 f = split_frames(await r.readexactly(64))[0][0]; self.got.append((time.time(), f))
                 if self.knob and f[1] == 0x13 and W(f) > 1975:
                     self.knob -= 1
-                    if not self.knob: self.d.mem[0xFFD8] = 1; self.d.play = 1; self.d.ram.clear()   # the knob: another preset, loaded
+                    if not self.knob: self.turn(1)
                 if self.die is not None and f[1] in (0x13, 0x17, 4):
                     if not self.die: self.die = None; self.on_death(); return
                     self.die -= 1
+                if f[1:3] == b'\x17\0' and time.time() < self.deaf: continue   # does not take the sound back
                 y = b'\xff' if f[1] == 0x13 and W(f) in self.refuse else await self.d.request(f)
                 if y: w.write(y[:63].ljust(63, b'\xa5') + b'\x07')
         except (EOFError, OSError, IndexError): pass
@@ -118,14 +120,22 @@ async def trial(kind, b):
         await T(A, '(A.preset({i:0}),1)'); await asyncio.sleep(.4); await T(A, "($('#dlg').open&&$('#dy').click(),1)"); ok('back: the key again', await shows(A, 'false'))
         # ---- a DSP that says no
         U.refuse = range(2300, 2400); await A.click('[data-a=xtc]'); ok('filters refused: it says so', await until(lambda: T(A, "$('#toast').textContent.includes('did not take')"))); ok('  plays what it had, with sound', not has(off, U.plays) and not has(off, U.flash) and idle() and await shows(A, 'false')); U.refuse = range(0)
+        # ---- and one that does not answer when it is time for the sound to come back: it is asked again until it does
+        for to, s in (('true', on), ('false', off)):
+            U.deaf = time.time() + 5; await A.click('[data-a=xtc]'); ok('no answer to the end of the mute', await until(lambda: not idle())); ok('  the sound comes back later', await until(idle, 12) and time.time() > U.deaf and await shows(A, to) and await until(lambda: not has(s, U.flash) and not has(s, U.plays)))
+        for to, s in (('true', on), ('false', off)):
+            U.deaf = time.time() + 99; await A.click('[data-a=xtc]'); ok('no answer, and the bridge starts again', await until(lambda: not idle())); await until(lambda: not has(s, U.flash)); await asyncio.sleep(1.5); q.kill(); q.wait(); U.deaf = 0; ok('  still muted', not idle()); q = bridge(); ok('  the sound comes back', await until(idle, 12)); ok('  all there', await until(lambda: shows(A, to), 12) and not has(s, U.flash) and not has(s, U.plays))
+        U.deaf = time.time() + 3; await A.click('[data-a=xtc]'); await until(lambda: not idle()); await asyncio.sleep(.8); await T(A, '(S.mute=false,A.mute(),1)'); await asyncio.sleep(4); ok('muted by hand while it waits: it stays muted', not idle()); U.d.mem[0xFFDB] = 0
+        await shows(A, 'true'); await until(lambda: not has(on, U.flash)); await A.click('[data-a=xtc]'); await shows(A, 'false'); await until(lambda: not has(off, U.flash))
         # ---- somebody else's filters
         x = seal([9, 0x13, 0x40, *(2100).to_bytes(2, 'big'), *F(.77)]); y = seal([9, 0x13, 0x40, *(2100).to_bytes(2, 'big'), *off[2100]])
         await T(A, '(ws.send(Uint8Array.from(%s)),1)' % list(x)); ok('another filter in the DSP: no key', await shows(A, '')); await T(A, '(ws.send(Uint8Array.from(%s)),1)' % list(y)); ok('  the old one back: the key too', await shows(A, 'false'))
+        # ---- the knob away and back while it compares, before any page sees it: the key must come back
+        U.d.lag = .003; n0 = len(U.got); ok('kept again', await hand(b'\xfa\2\0' + P) is True); await until(lambda: sum(f[1] == 0x3D for _, f in U.got[n0:]) > 20); U.turn(1); await asyncio.sleep(.08); U.turn(0); U.d.lag = 0; await asyncio.sleep(1.5); ok('  the key is back', await until(lambda: key_in(A), 8), await key(A))
         # ---- the knob goes to another preset meanwhile. What was asked for the first one must never be written in the second
         for n in (30, 117, 150, 203):
             two = dict(U.d.sets[1]); U.knob = n; await T(A, '(A.xtc(),1)'); ok('the knob after %d writes: the other preset is safe' % n, await until(lambda: T(A, 'S.p===1&&!!dev'), 12)); await asyncio.sleep(1.2)
-            stray = [a for a in U.d.sets[1] if U.d.sets[1][a] != two.get(a, bytes(4)) and a > 1975]; ok('  at most one write went astray', len(stray) <= (14 if n > 117 else 0), len(stray)); ok('  it plays what it has, with sound', idle() and not [a for a in U.d.ram if a > 1975 and a not in stray and U.d.ram[a] != U.flash(a, 1)])
-            for a in stray: U.d.sets[1].pop(a) if a not in two else U.d.sets[1].update({a: two[a]})
+            odd = [a for a in {**U.d.sets[1], **two} if U.d.sets[1].get(a, U.d.dirac(1).get(a)) != two.get(a, U.d.dirac(1).get(a))]; ok('  nothing of the first is left in it', not [a for a in odd if a > 1975], odd[:5]); ok('  it plays what it has, with sound', idle() and not [a for a in U.d.ram if a > 1975 and U.d.ram[a] != U.flash(a, 1)])
             await T(A, '(A.preset({i:0}),1)'); await asyncio.sleep(.4); await T(A, "($('#dlg').open&&$('#dy').click(),1)"); ok('  back in the first: one set, whole', await until(lambda: any(not has(s, U.flash) and not has(s, U.plays) for s in (on, off)) and idle(), 12)); await until(lambda: key_in(A)); await asyncio.sleep(.3)
             if (await key(A)).startswith('true'): await A.click('[data-a=xtc]')
             ok('  and off again', await shows(A, 'false')); await asyncio.sleep(.8)
@@ -135,14 +145,17 @@ async def trial(kind, b):
         for both, n in [(True, 1), (True, 60), (True, 122), (True, 140), (True, 200), (True, 249), (True, 250), (False, 3), (False, 70), (False, 125), (False, 200)]:
             A = await page(); await shows(A, str(now).lower())
             def death():
-                q.kill()
+                q.kill(); q.wait()
                 if both: U.d.ram.clear()
             U.on_death = death; U.die = n; await T(A, '(A.xtc(),1)'); dead = await until(lambda: q.poll() is not None); U.die = None; to = [off, on][not now]; old = [off, on][now]
             half = (len(has(to, U.flash)), len(has(old, U.flash))); await A.close(); await asyncio.sleep(.1); q = bridge(); A = await page(); r = await until(lambda: idle() and any(not has(s, U.flash) and not has(s, U.plays) for s in (on, off)), 12); now = not has(on, U.flash)
             log.append((both, n, half)); ok('power cut after %d writes%s: whole again, with sound' % (n, '' if both else ', only the bridge'), dead and r and await shows(A, str(now).lower()), dead, r, half, await key(A)); await A.close()
         ok('  some were really half way', sum(a > 0 < b for _, _, (a, b) in log) >= 3, log)
-        ok('no list left behind', not os.path.exists(os.path.join(K, 'y0')), os.listdir(K)); A = await page(); ok('forgotten when asked', await hand(b'\xfa\2\0') is True and await shows(A, ''))
-    finally: q.kill(); srv.close()
+        if kind == 'esp':   # the car starts again after a cut half way, and nobody opens the app
+            A = await page(); await shows(A, str(now).lower()); U.on_death = lambda: (q.kill(), q.wait()); U.die = 60; await T(A, '(A.xtc(),1)'); dead = await until(lambda: q.poll() is not None); U.die = None; await A.close(); mute = not idle(); q = bridge()
+            ok('no page open: whole again, and with sound', await until(lambda: idle() and any(not has(s, U.flash) and not has(s, U.plays) for s in (on, off)), 15) and dead and mute, dead, mute, idle()); now = not has(on, U.flash); ok('  and then the USB is let go', await until(lambda: 'let go' in open(OUT).read()[-400:], 15))
+        ok('no list left behind', not [k for k in os.listdir(K) if k[0] in 'yh'], os.listdir(K)); A = await page(); ok('forgotten when asked', await hand(b'\xfa\2\0') is True and await shows(A, ''))
+    finally: q.kill(); q.wait(); srv.close()
     x = open(OUT).read(); ok('no faults in the bridge', 'Sanitizer' not in x and 'runtime error' not in x and 'Traceback' not in x, x[x.find('Traceback'):][:2000]); ok('no page errors', not er, er[:3]); await A.context.close()
 async def main():
     async with async_playwright() as p:

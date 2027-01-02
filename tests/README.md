@@ -23,7 +23,7 @@ python3 tests/t_hold.py                # always from the repository root
 | `factory.xml`, beside `dsp_lab.py`: the untouched configuration, saved by the official plugin | All the `t_` ones but `t_back.py` and `t_drop.py` |
 | `tune.xml`, in the same place: any tuning saved by the official plugin | Nobody has to have it. `fn.py` and `dec.js` check more with it; without it `fn.py` opens `factory.xml` |
 | `wrangler` (`npm i wrangler`), with its path in `WRANGLER` | `t_online.py`, `t_esp_online.py` |
-| ESP-IDF 5.5, with its path in `IDF_PATH` | `t_esp.py`, `t_esp_online.py` (only its cJSON; build with `make` in `esp32/host`), `t_emu.py` (build it as `esp32/host/emu.c` says) |
+| ESP-IDF 5.5, with its path in `IDF_PATH` | `t_esp.py`, `t_xtc.py`, `t_xtc_storm.py`, `t_esp_online.py` (only its cJSON; build with `make` in `esp32/host`), `t_emu.py` (build it as `esp32/host/emu.c` says) |
 | The QEMU of Espressif, with its path in `QEMU` | `t_emu.py` |
 
 ## What each one checks
@@ -66,4 +66,5 @@ python3 tests/t_hold.py                # always from the repository root
 | `t_two.py` | Two pages changing things at the same time (`DIFFERENT` lines are faults) |
 | `t_update.py` | The update of the ESP32 from the page: the bar, the restart, a wrong password or file. With a stand-in for the device |
 | `t_xtc.py` | Crosstalk cancelling: the two sets of filters kept by the two bridges, the XTC key, the power cut at any moment, the knob half way, a DSP that refuses, Dirac off. Needs the same as `t_esp.py` |
+| `t_xtc_storm.py` | The same with everything going wrong at random and two pages: answers that get lost, the knob, the power, the remote. After each round all must be whole again. `t_xtc_storm.py esp 100 12`: one bridge, from round 100, 12 rounds; a round that failed can be repeated by its number |
 | `t_usb.py` | The USB link follows the pages, and saves before it closes |
